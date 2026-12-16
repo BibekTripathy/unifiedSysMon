@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --import ./tests/register-loader.mjs tests/connections.test.mjs"
+    "test": "node tests/run-all.mjs"
   },
   "dependencies": {
     "react": "^19.2.8",
