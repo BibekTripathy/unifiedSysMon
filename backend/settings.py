@@ -19,6 +19,7 @@ import platform
 import secrets
 import shutil
 import sys
+import time
 from pathlib import Path
 
 APP_NAME = "unifiedSysMon"
@@ -85,6 +86,42 @@ if _legacy_db.is_file() and not DB_PATH.exists():
         pass
 
 
+def load_or_create_secret_key(data_dir: Path) -> str:
+    """
+    Read `data_dir/secret.key`, creating it with a fresh key if it does not exist.
+
+    The file is created with mode 0600 in a single step, so it is never readable by
+    others, and two processes starting together end up with the same key.
+    """
+    key_file = data_dir / "secret.key"
+
+    if key_file.is_file():
+        existing = key_file.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+
+    try:
+        # O_EXCL makes creation and permissions one atomic step (no write-then-chmod gap)
+        # and fails if another process created the file first.
+        fd = os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        # Another process won the race. It may not have written the key yet, so
+        # re-read until the file has content.
+        deadline = time.monotonic() + 2.0
+        while True:
+            existing = key_file.read_text(encoding="utf-8").strip()
+            if existing:
+                return existing
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{key_file} exists but is empty; delete it and restart")
+            time.sleep(0.05)
+
+    generated = secrets.token_urlsafe(48)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(generated)
+    return generated
+
+
 def _load_secret_key() -> str:
     """
     The JWT signing key. Supplied by the environment in a deployment, otherwise
@@ -93,20 +130,7 @@ def _load_secret_key() -> str:
     env_key = env("SECRET_KEY")
     if env_key:
         return env_key
-
-    key_file = DATA_DIR / "secret.key"
-    if key_file.is_file():
-        existing = key_file.read_text(encoding="utf-8").strip()
-        if existing:
-            return existing
-
-    generated = secrets.token_urlsafe(48)
-    key_file.write_text(generated, encoding="utf-8")
-    try:
-        key_file.chmod(0o600)
-    except OSError:
-        pass
-    return generated
+    return load_or_create_secret_key(DATA_DIR)
 
 
 SECRET_KEY = _load_secret_key()
