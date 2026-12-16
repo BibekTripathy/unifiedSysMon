@@ -24,11 +24,72 @@ header, so one window covers your laptop and your boxes.
   them, and tail their logs.
 - **Port scanner** — listening TCP/UDP ports mapped to the owning process, user,
   executable and a best-guess service name.
+- **Network scan** — a concurrent TCP connect scan of hosts and subnets, from the UI or
+  the CLI (see below).
 - **Multi-machine** — a target switcher in the header. Your own machine is always there;
   add servers with their IP and they are remembered, each with its own login.
 - **Modern UI** — responsive, light/dark, React + Vite + Tailwind.
 - **Secure backend** — FastAPI with bcrypt password hashing and JWT sessions. The signing
   key is generated per install, never hardcoded.
+
+## 🔎 Network scan
+
+Find open TCP ports on other machines. It is a connect scan: for every host and port it
+tries to open a connection, so it needs no special privileges.
+
+- **Targets**: IPs, CIDRs (`192.168.1.0/24`) or hostnames, separated by commas or spaces.
+- **Ports**: a preset such as `top100` (the default), a list or ranges: `22,80,8000-8100`.
+- **Banner grab**: optionally read the first bytes of an open port to name the service.
+- **Background jobs**: a scan runs on the server and you watch its progress; you can
+  cancel it. Each user sees and cancels only their own jobs.
+- **Where**: the **Network scan** page in the web UI and desktop app, or the CLI.
+
+```bash
+cd backend
+python portScanner.py netscan 192.168.1.0/24 --ports 22,80,443,8000-8100
+python portScanner.py netscan 10.0.0.5 --banner --concurrency 100 --timeout-ms 1500 --all
+```
+
+CLI options: `--ports` (default `top100`), `--concurrency` (default 200),
+`--timeout-ms` (default 800), `--banner`, `--all` (also show closed and filtered
+probes) and `--no-color`.
+
+**Limits**
+
+- At most 256 usable hosts per scan (a /24 is 254) and 65,536 probes (hosts x ports).
+- Concurrency 1-500, timeout 50-5000 ms.
+- Two scans running at once and the last 20 kept, per server; jobs are per user.
+- Private, loopback, carrier-grade NAT and IPv6 unique-local addresses are scanned by
+  default. Public addresses only when the server runs with
+  `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1`.
+- Link-local addresses (including the cloud metadata address 169.254.169.254),
+  multicast, unspecified and broadcast addresses are never scanned, even with that flag.
+- A hostname is resolved once and every address it returns is checked and scanned.
+- On Windows a refused connection is retried for about 2 seconds, so short timeouts can
+  show closed ports as "filtered".
+
+> Only scan networks and machines you own or have permission to scan.
+
+**API** (all need a login; a job id belonging to someone else answers 404):
+
+| Request | Does |
+| --- | --- |
+| `POST /api/netscan` | start a scan (`targets`, `ports`, `concurrency`, `timeout_ms`, `banner`); 202, 403 for a refused address, 422 for bad input or too large, 429 when two scans already run |
+| `GET /api/netscan` | list your scans |
+| `GET /api/netscan/{id}` | progress and open ports; `?include=all` adds every probe |
+| `DELETE /api/netscan/{id}` | cancel a running scan |
+
+**Speed.** Measured in a 4-CPU cloud container (details in
+[`docs/benchmark.md`](docs/benchmark.md); the simulated rows use a fake 20 ms delay and
+no network):
+
+| Mode | Concurrency 1 | 50 | 200 | 500 |
+| --- | ---: | ---: | ---: | ---: |
+| Loopback, probes/s | 10,845 | 13,640 | 11,336 | 10,665 |
+| Simulated 20 ms, probes/s | 49 | 1,973 | 5,870 | 9,131 |
+
+Concurrency barely matters on loopback, where connecting is instant, and matters a lot
+when each probe waits. Reproduce with `python scripts/bench_netscan.py`.
 
 ## 💻 Desktop app
 
@@ -163,6 +224,7 @@ Both the container and the binary read:
 | `UNIFIEDSYSMON_DATA_DIR` | per-user app data dir | database, key and logs |
 | `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |
+| `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC` | unset | set to `1` to let the network scan probe public addresses |
 
 The app was called portScanner before 2.2.0. The old `PORTSCANNER_*` names are still
 read, and an existing `portScanner` data folder is moved to the new location on first
