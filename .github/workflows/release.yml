@@ -144,7 +144,7 @@ jobs:
         run: |
           pyinstaller --onefile --name unifiedSysMon-linux \
             --add-data "frontend/dist:frontend/dist" \
-            --add-data "backend/config/criticalPorts.yaml:backend/config" \
+            --add-data "backend/config:backend/config" \
             --hidden-import uvicorn.logging \
             --hidden-import uvicorn.loops.auto \
             --hidden-import uvicorn.protocols.http.auto \
@@ -158,7 +158,7 @@ jobs:
         run: |
           pyinstaller --onefile --name unifiedSysMon-windows `
             --add-data "frontend/dist;frontend/dist" `
-            --add-data "backend/config/criticalPorts.yaml;backend/config" `
+            --add-data "backend/config;backend/config" `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops.auto `
             --hidden-import uvicorn.protocols.http.auto `
