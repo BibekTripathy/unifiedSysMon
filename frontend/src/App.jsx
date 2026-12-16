@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Home from './pages/Home';
 import Stats from './pages/Stats';
+import NetworkScan from './pages/NetworkScan';
 import { initConnections } from './services/connections';
 import { useConnections } from './hooks/useConnections';
 
@@ -47,6 +48,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/ports" element={<RequireTarget><Dashboard /></RequireTarget>} />
         <Route path="/stats" element={<RequireTarget><Stats /></RequireTarget>} />
+        <Route path="/netscan" element={<RequireTarget><NetworkScan /></RequireTarget>} />
         <Route path="/home" element={<RequireTarget><Home /></RequireTarget>} />
         <Route path="*" element={<Navigate to="/home" replace />} />
       </Routes>

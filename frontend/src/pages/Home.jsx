@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Activity, Network, LogOut, LayoutDashboard, Sun, Moon } from 'lucide-react';
+import { Activity, Network, Radar, LogOut, LayoutDashboard, Sun, Moon } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
@@ -87,6 +87,18 @@ function Home() {
               <h3 className="text-2xl font-semibold mb-2">System Monitor</h3>
               <p className="text-slate-500 dark:text-slate-400">
                 View real-time hardware telemetry including CPU load, RAM utilization, Disk space, and Network I/O.
+              </p>
+            </div>
+          </Link>
+
+          <Link to="/netscan" className="block group md:col-span-2">
+            <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 transition-all hover:shadow-md h-full">
+              <div className="w-14 h-14 bg-sky-50 dark:bg-sky-900/30 rounded-2xl flex items-center justify-center text-sky-500 dark:text-sky-400 mb-6 group-hover:scale-110 transition-transform">
+                <Radar size={32} />
+              </div>
+              <h3 className="text-2xl font-semibold mb-2">Network Scan</h3>
+              <p className="text-slate-500 dark:text-slate-400">
+                Probe other hosts on the network for open TCP ports, with service names and optional banners.
               </p>
             </div>
           </Link>
