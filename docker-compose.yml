@@ -3,9 +3,14 @@ services:
     image: ghcr.io/bibektripathy/unifiedsysmon:latest
     container_name: system-monitor
     restart: unless-stopped
-    ports:
-      - "8000:8000"
-    # To report on the HOST system (CPU/RAM/processes) rather than the container:
+    # To report on the HOST rather than on the container:
+    #   network_mode: host  -> the host's real listening ports and network counters.
+    #                          Ports are not published; the app listens on the host's
+    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
+    #   pid: host           -> the host's processes.
+    #   privileged          -> read details of, and kill, other users' processes.
+    # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
+    network_mode: host
     pid: "host"
     privileged: true
     environment:
@@ -13,12 +18,11 @@ services:
       # the /data volume on first run, which is fine as long as that volume persists.
       # UNIFIEDSYSMON_SECRET_KEY: "change-me"
       UNIFIEDSYSMON_DATA_DIR: /data
+      # UNIFIEDSYSMON_PORT: "8000"
     volumes:
       # Accounts, signing key and logs. Keep this, or everyone has to register again.
       - monitor-data:/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
 
 volumes:
   monitor-data:
