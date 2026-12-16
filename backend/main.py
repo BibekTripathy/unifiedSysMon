@@ -380,8 +380,8 @@ def get_docker_logs(
 # --- NETWORK SCAN ---
 
 class NetscanRequest(BaseModel):
-    targets: str
-    ports: str = "top100"
+    targets: str = Field(..., max_length=4096)
+    ports: str = Field("top100", max_length=1024)
     concurrency: int = Field(netscan.DEFAULT_CONCURRENCY,
                              ge=netscan.MIN_CONCURRENCY, le=netscan.MAX_CONCURRENCY)
     timeout_ms: int = Field(netscan.DEFAULT_TIMEOUT_MS,
@@ -401,9 +401,7 @@ def start_netscan(req: NetscanRequest, current_user=Depends(get_current_user)):
     except netscan.TargetNotAllowed as exc:
         raise HTTPException(
             status_code=403,
-            detail=f"{exc}. Only private, loopback and carrier-grade NAT addresses are "
-                   "scanned; set UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1 to allow public "
-                   "addresses (link-local ones are never scanned).",
+            detail=str(exc),
         )
     except netscan.NetscanError as exc:
         raise HTTPException(status_code=422, detail=str(exc))

@@ -39,6 +39,7 @@ class _Job:
         self.results = []
         self.started_at = time.time()
         self.finished_at = None
+        self.error = None
         self.future = None  # concurrent.futures.Future of the scan coroutine
 
 
@@ -147,6 +148,8 @@ class JobManager:
             raise
         except Exception:
             logger.exception("Network scan %s failed", job.id)
+            with self._lock:
+                job.error = "The scan failed unexpectedly; see the server log"
             self._finish(job, "failed")
 
     def _finish(self, job, state):
@@ -197,6 +200,7 @@ class JobManager:
             "counts": dict(job.counts),
             "started_at": job.started_at,
             "finished_at": job.finished_at,
+            "error": job.error,
         }
         if with_results:
             data["results"] = [
