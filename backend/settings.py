@@ -116,6 +116,9 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # one week
 # Shared secret for the desktop shell. Only honoured for loopback requests.
 LOCAL_TOKEN = env("LOCAL_TOKEN")
 
+# Optional override for where the built frontend lives (used by tests and custom installs).
+FRONTEND_DIST = env("FRONTEND_DIST")
+
 HOST = env("HOST", "127.0.0.1" if IS_DESKTOP else "0.0.0.0")
 PORT = int(env("PORT", "8000"))
 

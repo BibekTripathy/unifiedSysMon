@@ -116,7 +116,7 @@ def get_instance_info(db: Session = Depends(get_db)):
     info = settings.describe()
     info["docker_available"] = docker_service.get_client() is not None
     # Only true on a fresh instance, where the first account still has to be made.
-    info["registration_open"] = db.query(models.User).count() == 0
+    info["registration_open"] = count_users(db) == 0
     return {"status": "success", "data": info}
 
 
@@ -139,7 +139,7 @@ def register_user(
     user may add another. Without this, anyone who found an exposed instance could
     simply sign themselves up.
     """
-    if db.query(models.User).count() > 0:
+    if count_users(db) > 0:
         # Reuses the normal auth path, so a desktop loopback token counts too.
         get_current_user(request=request, token=token, db=db)
 
@@ -164,10 +164,24 @@ def register_user(
     
     return {"msg": f"User {new_user.username} successfully created!"}
 
+def count_users(db: Session) -> int:
+    """The one place that counts accounts; decides whether registration is still open."""
+    return db.query(models.User).count()
+
+
 # Failed logins per client address: (count, first_failure_at). In memory only, which
 # is enough to make an online password guess impractical without adding a dependency
 # or a table; it resets when the service restarts.
 _FAILED_LOGINS: dict[str, tuple[int, float]] = {}
+
+
+def reset_runtime_state() -> None:
+    """Clear in-memory state between runs. Later milestones extend this for any state they add."""
+    _FAILED_LOGINS.clear()
+    process_service.reset_priming()
+    docker_service.reset()
+
+
 MAX_LOGIN_FAILURES = 10
 LOGIN_LOCKOUT_SECONDS = 300
 
@@ -315,7 +329,9 @@ def get_docker_logs(container_id: str, tail: int = 100, current_user: models.Use
 
 # --- FRONTEND (STATIC FILES) ---
 import sys
-if getattr(sys, 'frozen', False):
+if settings.FRONTEND_DIST:
+    frontend_dist = settings.FRONTEND_DIST
+elif getattr(sys, 'frozen', False):
     base_dir = sys._MEIPASS
     frontend_dist = os.path.join(base_dir, "frontend", "dist")
 else:
