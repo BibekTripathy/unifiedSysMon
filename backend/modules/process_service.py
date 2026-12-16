@@ -1,3 +1,4 @@
+import os
 import time
 import psutil
 
@@ -31,16 +32,15 @@ class ProcessService:
         processes.sort(key=lambda x: x.get('cpu_percent', 0), reverse=True)
         return processes[:limit]
 
+    def protected_pids(self):
+        """PIDs that must never be terminated: 0, 1, this process and its ancestors."""
+        pids = {0, 1, os.getpid()}
+        pids.update(p.pid for p in psutil.Process(os.getpid()).parents())
+        return pids
+
     def kill_process(self, pid):
-        try:
-            process = psutil.Process(pid)
-            process.terminate() # Or process.kill() for forceful
-            return True, f"Process {pid} terminated"
-        except psutil.NoSuchProcess:
-            return False, "Process not found"
-        except psutil.AccessDenied:
-            return False, "Permission denied"
-        except Exception as e:
-            return False, str(e)
+        """Terminate `pid`. psutil errors (NoSuchProcess, AccessDenied) propagate."""
+        psutil.Process(pid).terminate()
+        return f"Process {pid} terminated"
 
 process_service = ProcessService()

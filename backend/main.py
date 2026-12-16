@@ -1,12 +1,16 @@
-from fastapi import FastAPI, HTTPException, Depends, Request, status
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Depends, Query, Request, status
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import os
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 import jwt
+import psutil
+import docker.errors
+import threading
 
 # Internal imports
 from modules.scanner import scan_listening_ports
@@ -14,7 +18,9 @@ from modules.mapper import processes_map
 from database import engine, Base, get_db
 from modules.system_utils import get_cpu_info, get_memory_info, get_disk_info, get_network_info, get_uptime
 from modules.process_service import process_service
-from modules.docker_service import docker_service
+from modules.docker_service import docker_service, DockerUnavailable
+from modules.login_limiter import LoginLimiter
+from utils.logger import logger
 import models
 import auth
 import settings
@@ -30,6 +36,46 @@ app = FastAPI(
     description="API for monitoring ports and system stats",
     version=settings.APP_VERSION,
 )
+
+
+
+# --- ERROR MAPPING ---
+# Services let exceptions through; these handlers turn them into status codes. The
+# response never carries the exception text, only a fixed message.
+def _error(status_code: int, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content={"detail": message})
+
+
+@app.exception_handler(psutil.NoSuchProcess)
+def _no_such_process(request: Request, exc: Exception):
+    return _error(404, "Process not found")
+
+
+@app.exception_handler(psutil.AccessDenied)
+def _access_denied(request: Request, exc: Exception):
+    return _error(403, "Permission denied")
+
+
+@app.exception_handler(PermissionError)
+def _permission_error(request: Request, exc: Exception):
+    return _error(403, "Permission denied")
+
+
+@app.exception_handler(docker.errors.NotFound)
+def _docker_not_found(request: Request, exc: Exception):
+    return _error(404, "Container not found")
+
+
+@app.exception_handler(DockerUnavailable)
+def _docker_unavailable(request: Request, exc: Exception):
+    return _error(503, "Docker is not available")
+
+
+@app.exception_handler(Exception)
+def _unexpected(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return _error(500, "Internal server error")
+
 
 # Configure CORS
 app.add_middleware(
@@ -126,6 +172,7 @@ def get_instance_info(db: Session = Depends(get_db)):
 
 
 MIN_PASSWORD_LENGTH = 8
+_register_lock = threading.Lock()
 
 
 @app.post("/api/register")
@@ -144,61 +191,48 @@ def register_user(
     user may add another. Without this, anyone who found an exposed instance could
     simply sign themselves up.
     """
-    if count_users(db) > 0:
-        # Reuses the normal auth path, so a desktop loopback token counts too.
-        get_current_user(request=request, token=token, db=db)
-
     if len(form_data.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=400,
             detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
         )
 
-    # Check if user already exists
-    existing_user = db.query(models.User).filter(models.User.username == form_data.username).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Username already registered")
-        
-    # Hash the password and save to DB
+    # Hash outside the lock: it is slow and needs no shared state.
     hashed_password = auth.get_password_hash(form_data.password)
-    new_user = models.User(username=form_data.username, hashed_password=hashed_password)
-    
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    
+
+    # The "is an account allowed?" check and the insert are one step, so two first
+    # requests cannot both see an empty table. The loser sees one account and is
+    # treated like any registration without a login (401).
+    with _register_lock:
+        if count_users(db) > 0:
+            # Reuses the normal auth path, so a desktop loopback token counts too.
+            get_current_user(request=request, token=token, db=db)
+
+        existing_user = db.query(models.User).filter(models.User.username == form_data.username).first()
+        if existing_user:
+            raise HTTPException(status_code=400, detail="Username already registered")
+
+        new_user = models.User(username=form_data.username, hashed_password=hashed_password)
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+
     return {"msg": f"User {new_user.username} successfully created!"}
-
-# Failed logins per client address: (count, first_failure_at). In memory only, which
-# is enough to make an online password guess impractical without adding a dependency
-# or a table; it resets when the service restarts.
-_FAILED_LOGINS: dict[str, tuple[int, float]] = {}
-
 
 MAX_LOGIN_FAILURES = 10
 LOGIN_LOCKOUT_SECONDS = 300
 
+# Failed logins per client address, in memory only and bounded in size.
+login_limiter = LoginLimiter(
+    max_failures=MAX_LOGIN_FAILURES, lockout_seconds=LOGIN_LOCKOUT_SECONDS
+)
+
 
 def reset_runtime_state() -> None:
     """Clear in-memory state between runs. Later milestones extend this for any state they add."""
-    _FAILED_LOGINS.clear()
+    login_limiter.clear()
     process_service.reset_priming()
     docker_service.reset()
-
-
-def _login_blocked(client: str) -> int:
-    """Seconds the caller still has to wait, or 0 when they may try."""
-    record = _FAILED_LOGINS.get(client)
-    if not record:
-        return 0
-    failures, first_at = record
-    elapsed = time.monotonic() - first_at
-    if elapsed > LOGIN_LOCKOUT_SECONDS:
-        del _FAILED_LOGINS[client]
-        return 0
-    if failures < MAX_LOGIN_FAILURES:
-        return 0
-    return int(LOGIN_LOCKOUT_SECONDS - elapsed) + 1
 
 
 @app.post("/api/login")
@@ -211,7 +245,7 @@ def login(
     Verifies credentials and issues a JWT token.
     """
     client = request.client.host if request.client else "unknown"
-    wait = _login_blocked(client)
+    wait = login_limiter.seconds_blocked(client)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -223,15 +257,14 @@ def login(
     
     # Check if user exists and password is correct
     if not user or not auth.verify_password(form_data.password, user.hashed_password):
-        failures, first_at = _FAILED_LOGINS.get(client, (0, time.monotonic()))
-        _FAILED_LOGINS[client] = (failures + 1, first_at)
+        login_limiter.record_failure(client)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    _FAILED_LOGINS.pop(client, None)
+    login_limiter.record_success(client)
         
     # Valid credentials! Create the token.
     access_token = auth.create_access_token(data={"sub": user.username})
@@ -248,15 +281,12 @@ def get_scan_results(current_user: models.User = Depends(get_current_user)):
     If the request doesn't have a valid JWT token, FastAPI will block it before 
     it even reaches this code.
     """
-    try:
-        raw_ports = scan_listening_ports()
-        if not raw_ports:
-            return {"status": "success", "data": [], "message": "No listening ports found"}
-        
-        mapped_ports = processes_map(raw_ports)
-        return {"status": "success", "data": mapped_ports, "total": len(mapped_ports)}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    raw_ports = scan_listening_ports()
+    if not raw_ports:
+        return {"status": "success", "data": [], "message": "No listening ports found"}
+
+    mapped_ports = processes_map(raw_ports)
+    return {"status": "success", "data": mapped_ports, "total": len(mapped_ports)}
 
 @app.get("/api/metrics")
 def get_system_metrics(current_user: models.User = Depends(get_current_user)):
@@ -264,66 +294,57 @@ def get_system_metrics(current_user: models.User = Depends(get_current_user)):
     Returns full system stats (CPU, Memory, Disk, Network, Uptime)
     Requires valid JWT authentication.
     """
-    try:
-        data = {
-            "cpu": get_cpu_info(),
-            "memory": get_memory_info(),
-            "disk": get_disk_info(),
-            "network": get_network_info(),
-            "uptime": get_uptime()
-        }
-        return {"status": "success", "data": data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    data = {
+        "cpu": get_cpu_info(),
+        "memory": get_memory_info(),
+        "disk": get_disk_info(),
+        "network": get_network_info(),
+        "uptime": get_uptime(),
+        # Lets clients compute rates over the real sampling interval.
+        "sampled_at": time.time(),
+    }
+    return {"status": "success", "data": data}
 
 @app.get("/api/processes")
-def get_processes(limit: int = 50, current_user: models.User = Depends(get_current_user)):
-    try:
-        data = process_service.list_processes(limit)
-        return {"status": "success", "data": data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+def get_processes(
+    limit: int = Query(50, ge=1, le=500),
+    current_user: models.User = Depends(get_current_user),
+):
+    data = process_service.list_processes(limit)
+    return {"status": "success", "data": data}
 
 @app.post("/api/processes/{pid}/kill")
 def kill_proc(pid: int, current_user: models.User = Depends(get_current_user)):
-    try:
-        success, msg = process_service.kill_process(pid)
-        if success:
-            return {"status": "success", "message": msg}
-        else:
-            raise HTTPException(status_code=500, detail=msg)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    # Checked per request, before the target is looked up.
+    if pid in process_service.protected_pids():
+        raise HTTPException(
+            status_code=403,
+            detail="Refusing to terminate this service or one of its parent processes.",
+        )
+    msg = process_service.kill_process(pid)
+    return {"status": "success", "message": msg}
 
 @app.get("/api/docker/containers")
 def get_docker_containers(current_user: models.User = Depends(get_current_user)):
-    try:
-        data = docker_service.list_containers()
-        return {"status": "success", "data": data}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    data = docker_service.list_containers()
+    return {"status": "success", "data": data}
 
 class DockerActionRequest(BaseModel):
-    action: str
+    action: Literal["start", "stop", "restart", "remove"]
 
 @app.post("/api/docker/containers/{container_id}/control")
 def control_docker_container(container_id: str, req: DockerActionRequest, current_user: models.User = Depends(get_current_user)):
-    try:
-        success, msg = docker_service.manage_container(container_id, req.action)
-        if success:
-            return {"status": "success", "message": msg}
-        else:
-            raise HTTPException(status_code=500, detail=msg)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    msg = docker_service.manage_container(container_id, req.action)
+    return {"status": "success", "message": msg}
 
 @app.get("/api/docker/containers/{container_id}/logs")
-def get_docker_logs(container_id: str, tail: int = 100, current_user: models.User = Depends(get_current_user)):
-    try:
-        logs = docker_service.get_container_logs(container_id, tail=tail)
-        return {"status": "success", "logs": logs}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+def get_docker_logs(
+    container_id: str,
+    tail: int = Query(100, ge=1, le=5000),
+    current_user: models.User = Depends(get_current_user),
+):
+    logs = docker_service.get_container_logs(container_id, tail=tail)
+    return {"status": "success", "logs": logs}
 
 
 
