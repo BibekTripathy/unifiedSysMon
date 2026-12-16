@@ -4,16 +4,14 @@ import socket
 from utils.logger import logger
 
 
-# Process objects for the scan in progress, so scanner and mapper share one
-# lookup per PID. Reset at the start of every scan.
-_scan_processes = {}
+def process_for(pid, process_cache):
+    """psutil.Process for pid, built once per scan. Raises psutil errors.
 
-
-def process_for(pid):
-    """psutil.Process for pid, built once per scan. Raises psutil errors."""
-    if pid not in _scan_processes:
-        _scan_processes[pid] = psutil.Process(pid)
-    return _scan_processes[pid]
+    `process_cache` is a dict owned by one scan, so concurrent scans never share it.
+    """
+    if pid not in process_cache:
+        process_cache[pid] = psutil.Process(pid)
+    return process_cache[pid]
 
 
 def classify_address(ip):
@@ -32,14 +30,16 @@ def classify_address(ip):
     return "address", True
 
 
-def scan_listening_ports():
+def scan_listening_ports(process_cache=None):
     """List listening TCP sockets and unconnected UDP sockets.
 
     Errors from psutil propagate so callers can report them. The mapper adds
-    the remaining process details.
+    the remaining process details. Pass the same `process_cache` dict to
+    processes_map() so each PID is looked up once per scan.
     """
+    if process_cache is None:
+        process_cache = {}
     results = []
-    _scan_processes.clear()
     for conn in psutil.net_connections(kind="inet"):
         if not conn.laddr or len(conn.laddr) < 2:
             continue
@@ -52,7 +52,7 @@ def scan_listening_ports():
         ip_str = str(conn.laddr[0])
         scope, exposed = classify_address(ip_str)
         try:
-            process_name = process_for(conn.pid).name() if conn.pid else "Unknown"
+            process_name = process_for(conn.pid, process_cache).name() if conn.pid else "Unknown"
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             process_name = "Unknown"
         results.append(

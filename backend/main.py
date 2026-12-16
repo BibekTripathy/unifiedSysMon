@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, Query, Request, status
+from fastapi import FastAPI, HTTPException, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import os
@@ -48,16 +48,19 @@ def _error(status_code: int, message: str) -> JSONResponse:
 
 @app.exception_handler(psutil.NoSuchProcess)
 def _no_such_process(request: Request, exc: Exception):
+    logger.warning("psutil.NoSuchProcess on %s %s", request.method, request.url.path, exc_info=exc)
     return _error(404, "Process not found")
 
 
 @app.exception_handler(psutil.AccessDenied)
 def _access_denied(request: Request, exc: Exception):
+    logger.warning("psutil.AccessDenied on %s %s", request.method, request.url.path, exc_info=exc)
     return _error(403, "Permission denied")
 
 
 @app.exception_handler(PermissionError)
 def _permission_error(request: Request, exc: Exception):
+    logger.warning("PermissionError on %s %s", request.method, request.url.path, exc_info=exc)
     return _error(403, "Permission denied")
 
 
@@ -71,13 +74,22 @@ def _docker_unavailable(request: Request, exc: Exception):
     return _error(503, "Docker is not available")
 
 
-@app.exception_handler(Exception)
-def _unexpected(request: Request, exc: Exception):
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return _error(500, "Internal server error")
+# Catch-all for unexpected errors. An `Exception` handler would run in Starlette's
+# outermost ServerErrorMiddleware, outside CORS, so browsers would see the 500 as an
+# opaque network error. This middleware is added before CORSMiddleware, which makes
+# CORS wrap it and put its headers on our 500.
+@app.middleware("http")
+async def _unexpected_errors(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        logger.error(
+            "Unhandled error on %s %s", request.method, request.url.path, exc_info=exc
+        )
+        return _error(500, "Internal server error")
 
 
-# Configure CORS
+# Configure CORS (added after the catch-all above, so it is the outer layer)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -191,6 +203,10 @@ def register_user(
     user may add another. Without this, anyone who found an exposed instance could
     simply sign themselves up.
     """
+    # Cheap auth check first, so unauthenticated callers get 401 before any bcrypt work.
+    if count_users(db) > 0:
+        get_current_user(request=request, token=token, db=db)
+
     if len(form_data.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=400,
@@ -281,11 +297,13 @@ def get_scan_results(current_user: models.User = Depends(get_current_user)):
     If the request doesn't have a valid JWT token, FastAPI will block it before 
     it even reaches this code.
     """
-    raw_ports = scan_listening_ports()
+    # One dict per request: each PID is looked up once, and requests never share it.
+    process_cache = {}
+    raw_ports = scan_listening_ports(process_cache)
     if not raw_ports:
         return {"status": "success", "data": [], "message": "No listening ports found"}
 
-    mapped_ports = processes_map(raw_ports)
+    mapped_ports = processes_map(raw_ports, process_cache)
     return {"status": "success", "data": mapped_ports, "total": len(mapped_ports)}
 
 @app.get("/api/metrics")
@@ -314,7 +332,7 @@ def get_processes(
     return {"status": "success", "data": data}
 
 @app.post("/api/processes/{pid}/kill")
-def kill_proc(pid: int, current_user: models.User = Depends(get_current_user)):
+def kill_proc(pid: int = Path(..., ge=0), current_user: models.User = Depends(get_current_user)):
     # Checked per request, before the target is looked up.
     if pid in process_service.protected_pids():
         raise HTTPException(

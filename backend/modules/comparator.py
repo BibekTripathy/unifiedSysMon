@@ -18,6 +18,8 @@ def load_scan_from_file(filename):
         return None
 
 
+# Note: baselines saved before UDP sockets were reported contain no UDP entries,
+# so comparing against one shows every current UDP socket as new.
 def compare_scans(baseline, current):
     if baseline is None:
         baseline = []

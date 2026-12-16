@@ -117,8 +117,13 @@ def load_or_create_secret_key(data_dir: Path) -> str:
             time.sleep(0.05)
 
     generated = secrets.token_urlsafe(48)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(generated)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(generated)
+    except OSError:
+        # Do not leave an empty key file behind: the next start would fail on it.
+        key_file.unlink(missing_ok=True)
+        raise
     return generated
 
 
