@@ -73,25 +73,34 @@ services:
     image: ghcr.io/bibektripathy/unifiedsysmon:latest
     container_name: system-monitor
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+    # To report on the HOST rather than on the container:
+    #   network_mode: host  -> the host's real listening ports and network counters.
+    #                          Ports are not published; the app listens on the host's
+    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
+    #   pid: host           -> the host's processes.
+    #   privileged          -> read details of, and kill, other users' processes.
+    # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
+    network_mode: host
     pid: "host"
     privileged: true
     environment:
-      # Optional, but recommended: otherwise a key is generated into the volume.
-      # UNIFIEDSYSMON_SECRET_KEY: "a-long-random-string"
+      # Set this to a long random string. If you leave it out, a key is generated into
+      # the /data volume on first run, which is fine as long as that volume persists.
+      # UNIFIEDSYSMON_SECRET_KEY: "change-me"
       UNIFIEDSYSMON_DATA_DIR: /data
+      # UNIFIEDSYSMON_PORT: "8000"
     volumes:
-      - monitor-data:/data            # accounts + signing key; keep this
+      # Accounts, signing key and logs. Keep this, or everyone has to register again.
+      - monitor-data:/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
 
 volumes:
   monitor-data:
 ```
 
-Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
+The container uses host networking, so nothing is published with `ports:`: the app
+listens directly on the host's port 8000. To change it, set `UNIFIEDSYSMON_PORT` in
+`environment:`. Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
 the desktop app under **Servers → Add a server**. Register the first account on the
 login screen.
 
@@ -100,10 +109,37 @@ address is the one on the socket: `X-Forwarded-For` is deliberately not trusted,
 behind a reverse proxy every client counts as the proxy and the lockout applies to
 everyone at once. Rate-limit at the proxy instead if that matters to you.
 
-> `privileged` and `pid: host` are what let the container report on the host rather
-> than on itself. Treat the port as admin-only: it can kill processes and control
-> containers. Put it behind a VPN or a reverse proxy with TLS rather than exposing it
-> to the internet.
+> Treat the port as admin-only: it can kill processes and control containers. Put it
+> behind a VPN or a reverse proxy with TLS rather than exposing it to the internet.
+
+#### Why these privileges
+
+The monitor reads the kernel's view of whatever it runs inside, so the container has to
+share the host's views to report on the host:
+
+- **`network_mode: host`**: sockets and interface counters come from the network
+  namespace of the reading process. Without it you would see the container's own ports
+  and traffic, not the host's. This is also why `ports:` is gone.
+- **`pid: host`**: the host's process table, instead of the container's two processes.
+- **`privileged: true`**: reading other users' process details (executable, open sockets)
+  and killing their processes needs capabilities such as `SYS_PTRACE` and `KILL` that
+  Docker drops by default. `privileged` is kept rather than a narrower `cap_add` because
+  the exact set has not been verified across hosts (security profiles such as AppArmor
+  can also interfere).
+- **Docker socket**: lets the UI list and control containers. Mounting it `:ro` does not
+  limit what the API can do, and access to it is root-equivalent on the host.
+
+Together these give the container effectively root on the host. Only run it on machines
+where that is acceptable.
+
+**Limitations.** Host networking works on Linux hosts. On Docker Desktop (macOS and
+Windows) the container runs in a VM, so you see the VM, not your real machine. Disk
+usage is read from inside the container, so it shows the container's filesystems (the
+data volume and the overlay root, which reflects the host disk holding Docker's data),
+not every disk or mount on the host.
+
+**Manual check.** On the host, run `ss -tulpn`. Its listening ports should match the
+port list in the UI.
 
 ### Headless binary
 
