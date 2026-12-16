@@ -6,11 +6,35 @@ from rich.panel import Panel
 from rich.layout import Layout
 from rich.console import Group
 from rich import box
+from rich.markup import escape
 
 from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
 from modules.comparator import compare_scans
 from utils.logger import logger
+
+
+SCOPE_COLOURS = {"all_interfaces": "red", "address": "yellow", "loopback": "green"}
+
+
+def format_endpoint(entry):
+    """ip:port/protocol, with IPv6 addresses in brackets."""
+    ip = entry.get("ip", "")
+    if ":" in ip:
+        ip = f"[{ip}]"
+    return f"{ip}:{entry['port']}/{entry['protocol']}"
+
+
+def describe_changes(added, removed, changed):
+    """One plain-text line per change, no markup or timestamp."""
+    lines = []
+    for p in added:
+        lines.append(f"[+] New port found: {format_endpoint(p)} ({p.get('process_name', 'unknown')})")
+    for p in removed:
+        lines.append(f"[-] Port closed: {format_endpoint(p)} ({p.get('process_name', 'unknown')})")
+    for p in changed:
+        lines.append(f"[~] {format_endpoint(p)} changed: {p['old_process']} -> {p['new_process']}")
+    return lines
 
 
 def generate_table(data):
@@ -39,11 +63,8 @@ def generate_table(data):
             str(d.get("pid", "N/A")),
         ]
         
-        # Color code localhost vs external
-        if d.get("scope") == "localhost":
-             row_data[3] = f"[green]{row_data[3]}[/green]"
-        else:
-             row_data[3] = f"[red]{row_data[3]}[/red]"
+        colour = SCOPE_COLOURS.get(d.get("scope"), "white")
+        row_data[3] = f"[{colour}]{escape(row_data[3])}[/{colour}]"
 
         table.add_row(*row_data)
 
@@ -76,17 +97,10 @@ def start_monitor(interval=2, console=None):
                 
                 timestamp = datetime.now().strftime("%H:%M:%S")
 
-                for p in added:
-                    msg = f"[{timestamp}] [green][+][/green] New port found: {p['port']}/{p['protocol']} ({p.get('process_name', 'unknown')})"
-                    event_log.insert(0, msg)
-                
-                for p in removed:
-                    msg = f"[{timestamp}] [red][-][/red] Port closed: {p['port']}/{p['protocol']} ({p.get('process_name', 'unknown')})"
-                    event_log.insert(0, msg)
-                
-                for p in changed:
-                    msg = f"[{timestamp}] [yellow][~][/yellow] Port {p['port']} changed: {p['old_process']} -> {p['new_process']}"
-                    event_log.insert(0, msg)
+                # describe_changes gives plain lines; colour is added by prefix
+                for line in reversed(describe_changes(added, removed, changed)):
+                    colour = {"+": "green", "-": "red"}.get(line[1], "yellow")
+                    event_log.insert(0, f"[{timestamp}] [{colour}]{escape(line)}[/{colour}]")
 
                 # Trim log
                 if len(event_log) > max_log_lines:

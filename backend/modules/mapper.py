@@ -1,6 +1,7 @@
 import psutil
 import yaml
 from pathlib import Path
+from modules.scanner import process_for
 from utils.logger import logger
 
 import sys
@@ -50,7 +51,7 @@ def processes_map(port_entries):
             mapped.append(port)
             continue
         try:
-            proc = psutil.Process(pid)
+            proc = process_for(pid)
             port.update(
                 {
                     "process_name": proc.name(),
@@ -59,7 +60,6 @@ def processes_map(port_entries):
                     "cmdline": proc.cmdline(),
                     "status": proc.status(),
                     "create_time": proc.create_time(),
-                    "cpu_percent": proc.cpu_percent(interval=0.1),
                     "memory_mb": proc.memory_info().rss / 1024 / 1024,
                 }
             )
