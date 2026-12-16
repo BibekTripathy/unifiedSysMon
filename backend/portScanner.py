@@ -302,7 +302,7 @@ def run_netscan(args):
         plan = netscan.build_plan(args.targets, args.ports, allow_public=allow_public)
     except netscan.TargetNotAllowed as e:
         console.print(markup(
-            f"Error: {e} (public targets need UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1; link-local is never allowed)", "red"))
+            f"Error: {e}", "red"))
         return 2
     except netscan.NetscanError as e:
         console.print(markup(f"Error: {e}", "red"))

@@ -57,6 +57,8 @@ probes) and `--no-color`.
 **Limits**
 
 - At most 256 usable hosts per scan (a /24 is 254) and 65,536 probes (hosts x ports).
+- At most 256 target entries (hostnames, addresses or CIDRs), `targets` up to 4096
+  characters and `ports` up to 1024 characters (422 beyond that).
 - Concurrency 1-500, timeout 50-5000 ms.
 - Two scans running at once and the last 20 kept, per server; jobs are per user.
 - Private, loopback, carrier-grade NAT and IPv6 unique-local addresses are scanned by

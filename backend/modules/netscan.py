@@ -1,6 +1,7 @@
 """Concurrent TCP connect scanner: target parsing, safety checks and the probe engine."""
 import asyncio
 import errno
+import functools
 import ipaddress
 import os
 import socket
@@ -12,6 +13,7 @@ from pathlib import Path
 import yaml
 
 MAX_HOSTS = 256
+MAX_TARGET_ENTRIES = 256
 MAX_PROBES = 65_536
 MIN_CONCURRENCY = 1
 MAX_CONCURRENCY = 500
@@ -71,9 +73,14 @@ def load_presets() -> dict[str, list[int]]:
 
 # ---------------------------------------------------------------------- ports
 
+def _is_ascii_digits(text: str) -> bool:
+    # str.isdigit() also accepts "²" and Arabic digits, which int() may reject or misread.
+    return text.isascii() and text.isdigit()
+
+
 def _parse_port_number(text: str) -> int:
     text = text.strip()
-    if not text.isdigit():
+    if not _is_ascii_digits(text):
         raise InvalidPorts(f"Invalid port: {text!r}")
     number = int(text)
     if not 1 <= number <= 65535:
@@ -87,7 +94,7 @@ def parse_ports(spec: str) -> list[int]:
     spec = spec.strip()
 
     # A single word that is not a number is a preset name.
-    if not spec[0].isdigit():
+    if not _is_ascii_digits(spec[0]):
         presets = load_presets()
         if spec not in presets:
             raise InvalidPorts(f"Unknown port preset: {spec!r}")
@@ -125,33 +132,55 @@ _DEFAULT_ALLOWED = _nets("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.
 _IPV4_MAPPED = ipaddress.ip_network("::ffff:0:0/96")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _6TO4 = ipaddress.ip_network("2002::/16")
+_SIIT = ipaddress.ip_network("::ffff:0:0:0/96")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+# 64:ff9b:1::/48 (local-use NAT64) is left as an ordinary public address.
 
 
 def _embedded_ipv4(addr):
-    """The IPv4 address hidden inside a mapped, NAT64 or 6to4 IPv6 address, else None."""
+    """The IPv4 address hidden inside a mapped, compatible, SIIT, NAT64 or 6to4 IPv6 address."""
     if addr.version != 6:
         return None
     value = int(addr)
-    if addr in _IPV4_MAPPED or addr in _NAT64:
+    if addr in _IPV4_MAPPED or addr in _NAT64 or addr in _SIIT:
         return ipaddress.IPv4Address(value & 0xFFFFFFFF)
+    # ::a.b.c.d (deprecated IPv4-compatible); "::" and "::1" are handled as themselves.
+    if addr in _IPV4_COMPATIBLE and value > 1:
+        return ipaddress.IPv4Address(value)
     if addr in _6TO4:
         return ipaddress.IPv4Address((value >> 80) & 0xFFFFFFFF)
     return None
 
 
-def is_allowed_address(ip: str, allow_public: bool) -> bool:
+def _address_policy(ip: str, allow_public: bool) -> str:
+    """One of "ok", "invalid", "never" (always refused) or "public" (needs the flag)."""
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
-        return False
+        return "invalid"
     inner = _embedded_ipv4(addr)
     if inner is not None:
         addr = inner
     if any(addr in net for net in _ALWAYS_REFUSED if net.version == addr.version):
-        return False
+        return "never"
     if any(addr in net for net in _DEFAULT_ALLOWED if net.version == addr.version):
-        return True
-    return allow_public
+        return "ok"
+    return "ok" if allow_public else "public"
+
+
+def is_allowed_address(ip: str, allow_public: bool) -> bool:
+    return _address_policy(ip, allow_public) == "ok"
+
+
+def _check_address(address: str, allow_public: bool) -> None:
+    policy = _address_policy(address, allow_public)
+    if policy == "never":
+        raise TargetNotAllowed(
+            f"{address} is a link-local, multicast or unspecified address and is never scanned")
+    if policy != "ok":
+        raise TargetNotAllowed(
+            f"{address} is a public address; set UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1 "
+            "on the server to allow public targets")
 
 
 # ----------------------------------------------------------------------- plan
@@ -188,6 +217,8 @@ def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = 
     entries = (targets or "").replace(",", " ").split()
     if not entries:
         raise InvalidTarget("No targets given")
+    if len(entries) > MAX_TARGET_ENTRIES:  # before any DNS lookup
+        raise ScanTooLarge(f"Too many target entries (limit {MAX_TARGET_ENTRIES})")
     resolve = resolver or _default_resolver
 
     resolved: dict[str, list[str]] = {}  # one resolver call per hostname
@@ -203,8 +234,7 @@ def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = 
                     resolved[entry] = _resolve_name(entry, resolve)
                 found = resolved[entry]
         for address in found:
-            if not is_allowed_address(address, allow_public):
-                raise TargetNotAllowed(f"Target not allowed: {address}")
+            _check_address(address, allow_public)
             hosts[address] = None
         if len(hosts) > MAX_HOSTS:
             raise ScanTooLarge(f"Too many hosts (limit {MAX_HOSTS})")
@@ -232,6 +262,12 @@ def _resolve_name(name: str, resolve) -> list[str]:
 
 # ------------------------------------------------------------------- services
 
+@functools.lru_cache(maxsize=1)
+def _service_names() -> dict:
+    # Read once: guess_service runs on the event loop, so no disk access per open port.
+    return _read_yaml("criticalPorts.yaml")
+
+
 def guess_service(port: int, banner: str | None) -> str | None:
     if banner:
         if banner.startswith("SSH-"):
@@ -244,7 +280,7 @@ def guess_service(port: int, banner: str | None) -> str | None:
                 return "FTP"
             if "SMTP" in upper:
                 return "SMTP"
-    name = _read_yaml("criticalPorts.yaml").get(port)
+    name = _service_names().get(port)
     return str(name) if name else None
 
 
@@ -268,7 +304,7 @@ async def _read_banner(reader, timeout_ms: int) -> str | None:
 async def _close(writer) -> None:
     try:
         writer.close()
-        await writer.wait_closed()
+        await asyncio.wait_for(writer.wait_closed(), 1.0)
     except Exception:
         pass  # the connection is being thrown away anyway
 
@@ -305,10 +341,13 @@ async def probe(host, port, *, timeout_ms, banner=False, connect=None) -> dict:
 
 async def run_scan(plan, *, concurrency, timeout_ms, banner=False, connect=None,
                    on_result=None, global_limit=None) -> list[dict]:
-    local_limit = asyncio.Semaphore(concurrency)
+    # A fixed number of workers pull (host, port) pairs from one shared iterator, so
+    # memory stays proportional to concurrency, not to the number of probes.
+    pairs = ((h, p) for h in plan.hosts for p in plan.ports)
+    results = []
 
-    async def one(host, port):
-        async with local_limit:
+    async def worker():
+        for host, port in pairs:  # the generator is shared: each pair is taken once
             if global_limit is not None:
                 async with global_limit:
                     result = await probe(host, port, timeout_ms=timeout_ms,
@@ -316,16 +355,17 @@ async def run_scan(plan, *, concurrency, timeout_ms, banner=False, connect=None,
             else:
                 result = await probe(host, port, timeout_ms=timeout_ms,
                                      banner=banner, connect=connect)
-        if on_result is not None:
-            on_result(result)
-        return result
+            results.append(result)
+            if on_result is not None:
+                on_result(result)
 
-    tasks = [asyncio.ensure_future(one(h, p)) for h in plan.hosts for p in plan.ports]
+    workers = [asyncio.ensure_future(worker()) for _ in range(min(concurrency, plan.total) or 1)]
     try:
-        return list(await asyncio.gather(*tasks))
+        await asyncio.gather(*workers)
     except BaseException:
-        # Cancelling the caller (or a failing callback) must stop every probe.
-        for task in tasks:
+        # Cancelling the caller (or a failing callback) must stop every worker.
+        for task in workers:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*workers, return_exceptions=True)
         raise
+    return results
