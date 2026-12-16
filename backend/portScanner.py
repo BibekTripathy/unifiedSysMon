@@ -167,14 +167,16 @@ def run_scan(detailed=False, quiet=False):
     if not quiet:
         console.print(markup("Scanning for listening ports...", "bold blue"))
     try:
-        ports = scan_listening_ports()
+        # One dict per scan: each PID is looked up once, as in /api/scan.
+        process_cache = {}
+        ports = scan_listening_ports(process_cache)
         if not ports:
             if not quiet:
                 console.print(markup("No listening ports found", "yellow"))
             last_scan_results = []
             return []
 
-        mapped = processes_map(ports)
+        mapped = processes_map(ports, process_cache)
         last_scan_results = mapped
 
         if not quiet:

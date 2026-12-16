@@ -81,16 +81,20 @@ def start_monitor(interval=2, console=None):
     
     # Initial scan
     console.print("[blue]Initializing monitor...[/blue]")
-    raw_ports = scan_listening_ports()
-    current_scan = processes_map(raw_ports)
+    # One dict per scan: each PID is looked up once, as in /api/scan.
+    process_cache = {}
+    raw_ports = scan_listening_ports(process_cache)
+    current_scan = processes_map(raw_ports, process_cache)
     previous_scan = current_scan
 
     with Live(console=console, screen=True, auto_refresh=False) as live:
         while True:
             try:
                 # 1. Perform Scan
-                raw_ports = scan_listening_ports()
-                current_scan = processes_map(raw_ports)
+                # A new cache each loop, so a PID reused by another process is looked up again.
+                process_cache = {}
+                raw_ports = scan_listening_ports(process_cache)
+                current_scan = processes_map(raw_ports, process_cache)
 
                 # 2. Compare
                 added, removed, changed = compare_scans(previous_scan, current_scan)
