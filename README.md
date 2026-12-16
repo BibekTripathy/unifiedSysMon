@@ -174,6 +174,42 @@ In the desktop app the UI's HTTP requests are made from Rust, not the webview. A
 webview is a secure context, so it would refuse plain-HTTP calls to a server on your
 LAN as mixed content — which is exactly what monitoring a remote machine needs.
 
+## 🧪 Development and tests
+
+Python 3.11 for the backend, Node for the frontend:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r backend/requirements-dev.txt
+cd frontend && npm ci && cd ..
+```
+
+Run every suite with:
+
+```bash
+scripts/run_tests.sh
+PYTHON=.venv/bin/python scripts/run_tests.sh     # use another interpreter for the backend
+scripts/run_tests.sh backend frontend-lint       # or only some suites
+```
+
+It runs each suite even if an earlier one fails, prints a PASS/FAIL table with the
+time per suite, and exits non-zero if anything failed.
+
+| Suite | Runs |
+| --- | --- |
+| `backend` | `cd backend && python -m pytest` |
+| `frontend-tests` | `cd frontend && npm test` |
+| `frontend-lint` | `cd frontend && npm run lint` |
+| `frontend-build` | `cd frontend && npm run build` |
+
+CI (`.github/workflows/ci.yml`) runs the same checks on every pull request, with the
+backend suite on Ubuntu and Windows. Docker publishing and releases wait for CI to pass.
+
+The rules for changing code and tests are in [`CLAUDE.md`](CLAUDE.md), including the
+rule that committed tests are frozen. Failing tests are logged in
+[`docs/test-failures.md`](docs/test-failures.md).
+
 ## 🗺️ Roadmap
 
 - Historical metrics rather than only live readings
