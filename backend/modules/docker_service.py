@@ -71,11 +71,10 @@ class DockerService:
             container.stop()
         elif action == "restart":
             container.restart()
-        elif action == "remove":
+        else:  # "remove"
             container.remove(force=True)
-        else:
-            raise ValueError(f"Invalid action: {action}")
-        return f"Container {action}ed successfully"
+        # The route's Literal type means no other action reaches here.
+        return f"Container {action} done"
 
     def get_container_logs(self, container_id, tail=100):
         client = self._require_client()

@@ -27,7 +27,9 @@ def load_critical_ports():
         return {}
 
 
-def processes_map(port_entries):
+def processes_map(port_entries, process_cache=None):
+    if process_cache is None:
+        process_cache = {}
     mapped = []
     if not port_entries:
         logger.warning("No port entries")
@@ -51,7 +53,7 @@ def processes_map(port_entries):
             mapped.append(port)
             continue
         try:
-            proc = process_for(pid)
+            proc = process_for(pid, process_cache)
             port.update(
                 {
                     "process_name": proc.name(),

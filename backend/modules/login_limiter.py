@@ -46,6 +46,8 @@ class LoginLimiter:
 
     def _victim(self, now):
         """Key to evict: an expired entry first, else the oldest one not locked out."""
+        # Linear scan under the lock: fine, it is bounded by max_entries and only
+        # runs when the table is full.
         for key, entry in self._entries.items():
             if key != OVERFLOW_KEY and self._expired(entry, now):
                 return key
