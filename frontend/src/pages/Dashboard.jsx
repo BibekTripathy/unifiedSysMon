@@ -6,6 +6,26 @@ import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
 import { clearToken } from '../services/connections';
 import { scanAPI, AuthError } from '../services/api';
+import { describeScope, scopeRank } from '../services/scope';
+
+// Badge colours per tone, readable in light and dark mode.
+const TONE_CLASSES = {
+  safe: 'bg-green-100 text-green-800 border-green-300 dark:bg-green-500/15 dark:text-green-300 dark:border-green-500/40',
+  danger: 'bg-red-100 text-red-800 border-red-300 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/40',
+  warning: 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40',
+  neutral: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600',
+};
+
+function ScopeBadge({ scope, exposed }) {
+  const { label, tone } = describeScope(scope);
+  // `exposed` only exists on newer servers; older ones simply omit the hint.
+  const title = exposed === true ? 'Reachable from other machines' : exposed === false ? 'Not reachable from other machines' : undefined;
+  return (
+    <span title={title} className={`px-2 py-1 rounded-full text-xs font-medium border ${TONE_CLASSES[tone]}`}>
+      {label}
+    </span>
+  );
+}
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -87,6 +107,11 @@ function Dashboard() {
         if (sortConfig.key === 'process_name') {
           aValue = aValue || 'Unknown';
           bValue = bValue || 'Unknown';
+        }
+
+        if (sortConfig.key === 'scope') {
+          aValue = scopeRank(aValue);
+          bValue = scopeRank(bValue);
         }
 
         if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
@@ -210,9 +235,7 @@ function Dashboard() {
                       <td className="p-4 font-medium">{port.port}</td>
                       <td className="p-4">{port.service_guess}</td>
                       <td className="p-4">
-                        <span className="px-2 py-1 rounded-full text-xs font-medium border border-slate-300 dark:border-slate-600">
-                          {port.scope}
-                        </span>
+                        <ScopeBadge scope={port.scope} exposed={port.exposed} />
                       </td>
                       <td className="p-4">{port.process_name || 'Unknown'}</td>
                       <td className="p-4">{port.process_user || port.username || 'Unknown'}</td>

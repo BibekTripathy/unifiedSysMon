@@ -14,6 +14,7 @@ import {
   normalizeUrl,
 } from './connections';
 import { httpJson, NetworkError } from './transport';
+import { formatErrorDetail } from './errorDetail';
 
 /** Raised on a 401 so callers can send the user to the login screen for that target. */
 export class AuthError extends Error {
@@ -51,7 +52,7 @@ async function request(path, options = {}) {
 
   if (!json) throw new Error(`Unexpected response from ${target.label} (HTTP ${status}).`);
   if (!ok || (json.status !== 'success' && !json.success)) {
-    throw new Error(json.error || json.detail || `Request failed (HTTP ${status}).`);
+    throw new Error(json.error || formatErrorDetail(json.detail, `Request failed (HTTP ${status}).`));
   }
   return json;
 }
@@ -94,7 +95,7 @@ export const authAPI = {
       throw err;
     });
 
-    if (!ok) throw new Error(json?.detail || `Authentication failed (HTTP ${status}).`);
+    if (!ok) throw new Error(formatErrorDetail(json?.detail, `Authentication failed (HTTP ${status}).`));
     return json;
   },
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { systemAPI } from '../services/api';
+import { networkRate } from '../services/rates';
 import { Minus, Maximize2, Minimize2 } from 'lucide-react';
 
 function formatBytes(bytes) {
@@ -27,7 +28,7 @@ function formatPercent(value) {
 }
 
 /* ── Line Chart ──────────────────────────────────────── */
-function LineChart({ history, isMaximized, showCores, pollingInterval }) {
+function LineChart({ history, isMaximized, showCores }) {
   if (!history || history.length < 2) {
     return <div className="text-center text-xs theme-muted my-16">Collecting historical data...</div>;
   }
@@ -42,15 +43,11 @@ function LineChart({ history, isMaximized, showCores, pollingInterval }) {
   const pointsMem = history.map(h => h.memory.percent);
   const pointsDisk = history.map(h => Array.isArray(h.disk) ? h.disk[0].percent : h.disk.percent);
 
-  const effectiveInterval = (pollingInterval || 3000) / 1000;
   const LINK_BPS = 125_000_000; // 1 Gbps link in B/s
 
   const pointsNetwork = history.map((h, idx) => {
     if (idx === 0) return 0;
-    const prev = history[idx - 1].network || { bytes_sent: 0, bytes_recv: 0 };
-    const curr = h.network || { bytes_sent: 0, bytes_recv: 0 };
-    const deltaBytes = Math.max(0, (curr.bytes_sent - prev.bytes_sent) + (curr.bytes_recv - prev.bytes_recv));
-    const bps = deltaBytes / effectiveInterval;
+    const bps = networkRate(history[idx - 1], h);
     return Math.min(100, (bps / LINK_BPS) * 100);
   });
 
@@ -257,7 +254,8 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
     let active = true;
     const poll = async () => {
       try {
-        const metrics = await systemAPI.getMetrics();
+        // Stamp arrival time: the fallback clock for servers without sampled_at.
+        const metrics = { ...(await systemAPI.getMetrics()), received_at: Date.now() };
         if (active) { 
           setData(metrics);
           setHistory(prev => {
@@ -314,11 +312,7 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
 
   const calculateNetworkRate = () => {
     if (history.length < 2) return 0;
-    const prev = history[history.length - 2].network || { bytes_sent: 0, bytes_recv: 0 };
-    const curr = history[history.length - 1].network || { bytes_sent: 0, bytes_recv: 0 };
-    const deltaBytes = Math.max(0, (curr.bytes_sent - prev.bytes_sent) + (curr.bytes_recv - prev.bytes_recv));
-    const seconds = (pollingInterval || 3000) / 1000;
-    return deltaBytes / seconds;
+    return networkRate(history[history.length - 2], history[history.length - 1]);
   };
 
   const networkRateBps = calculateNetworkRate();
@@ -419,7 +413,7 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
       <div className={isMinimized ? 'hidden' : 'flex-1 overflow-auto flex flex-col min-h-0 w-full'}>
         {/* Render chosen chart */}
         {chartType === 'bar' && <BarChart metrics={metrics} isMaximized={isMaximized} showCores={showCores} coreUsage={coreUsage} />}
-        {chartType === 'line' && <LineChart history={history} isMaximized={isMaximized} showCores={showCores} pollingInterval={pollingInterval} />}
+        {chartType === 'line' && <LineChart history={history} isMaximized={isMaximized} showCores={showCores} />}
         {chartType === 'gauge' && <GaugeChart metrics={metrics} isMaximized={isMaximized} />}
 
         <div className="mt-8 mb-4 p-3 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
