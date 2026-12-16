@@ -13,28 +13,46 @@ from modules.monitor import start_monitor
 from utils.logger import logger
 
 console = Console()
+use_color = True
 last_scan_results = []
+
+
+def configure_output(color):
+    """Switch between coloured output and plain output (--no-color)."""
+    global console, use_color
+    use_color = color
+    console = Console(no_color=not color)
+
+
+def markup(text, style):
+    """Wrap text in rich markup, or return it unchanged when colour is off."""
+    return f"[{style}]{text}[/{style}]" if use_color else text
+
+
+def col_style(style):
+    """Column style kwargs; empty when colour is off so columns stay plain."""
+    return {"style": style} if use_color else {}
 
 
 def render_table(data, detailed=False):
     if not data:
-        console.print("[yellow]No listening ports found[/yellow]")
+        console.print(markup("No listening ports found", "yellow"))
         return
 
     table = Table(title=" Listening Ports")
 
-    table.add_column("Proto", style="cyan")
-    table.add_column("Port", style="bold")
-    table.add_column("Service", style="green")
-    table.add_column("IP", style="green")
-    table.add_column("Scope", style="blue")
-    table.add_column("Process", style="magenta", width=20)
-    table.add_column("User", style="yellow")
+    table.add_column("Proto", **col_style("cyan"))
+    table.add_column("Port", **col_style("bold"))
+    table.add_column("Service", **col_style("green"))
+    table.add_column("IP", **col_style("green"))
+    table.add_column("Scope", **col_style("blue"))
+    table.add_column("Process", width=20, **col_style("magenta"))
+    table.add_column("User", **col_style("yellow"))
 
     if detailed:
-        table.add_column("PID", style="dim")
-        table.add_column("Exe", style="dim", width=30)
-        table.add_column("Status", style="dim")
+        table.add_column("PID", **col_style("dim"))
+        table.add_column("Exe", width=30, **col_style("dim"))
+        table.add_column("Status", **col_style("dim"))
 
     for d in data:
         row_data = [
@@ -56,48 +74,45 @@ def render_table(data, detailed=False):
                 ]
             )
 
-        # colour code according to scope
+        # colour code according to scope (plain under --no-color)
         scope = d.get("scope", "")
-        if scope == "localhost":
-            row_data[3] = f"[green]{scope}[/green]"
-        else:
-            row_data[3] = f"[red]{scope}[/red]"
+        row_data[3] = markup(scope, "green" if scope == "localhost" else "red")
 
         table.add_row(*row_data)
 
     console.print(table)
-    console.print(f"[dim]Found {len(data)} listening port(s)[/dim]")
+    console.print(markup(f"Found {len(data)} listening port(s)", "dim"))
 
 
 def print_diff_report(added, removed, changed):
     if not added and not removed and not changed:
-        console.print(
-            "[bold green]No changes detected compared to baseline.[/bold green]"
-        )
+        console.print(markup("No changes detected compared to baseline.", "bold green"))
         return
 
-    table = Table(title="Scan Comparison Report")
-    table.add_column("Type", style="bold")
+    # plain mode also drops the bold header style, matching the old simple output
+    header = {} if use_color else {"header_style": ""}
+    table = Table(title="Scan Comparison Report", **header)
+    table.add_column("Type", **col_style("bold"))
     table.add_column("Port")
     table.add_column("Details")
 
     for p in added:
         table.add_row(
-            "[green][+] New[/green]",
+            markup("[+] New", "green"),
             f"{p['port']}/{p['protocol']}",
             f"Process: {p.get('process_name', 'N/A')}",
         )
 
     for p in removed:
         table.add_row(
-            "[red][-] Closed[/red]",
+            markup("[-] Closed", "red"),
             f"{p['port']}/{p['protocol']}",
             f"Was: {p.get('process_name', 'N/A')}",
         )
 
     for p in changed:
         table.add_row(
-            "[yellow][~] Changed[/yellow]",
+            markup("[~] Changed", "yellow"),
             f"{p['port']}/{p['protocol']}",
             f"{p['old_process']} -> {p['new_process']}",
         )
@@ -107,9 +122,7 @@ def print_diff_report(added, removed, changed):
 
 def export_to_json(data, filename=None, force=False):
     if not data:
-        console.print(
-            "[yellow]No scan data to export. Please run a scan first.[/yellow]"
-        )
+        console.print(markup("No scan data to export. Please run a scan first.", "yellow"))
         return
 
     if not filename:
@@ -120,10 +133,10 @@ def export_to_json(data, filename=None, force=False):
 
     if os.path.exists(filename) and not force:
         confirm = Confirm.ask(
-            f"[yellow]File '{filename}' already exists. Overwrite?[/yellow]"
+            markup(f"File '{filename}' already exists. Overwrite?", "yellow")
         )
         if not confirm:
-            console.print("[blue]Export cancelled.[/blue]")
+            console.print(markup("Export cancelled.", "blue"))
             return
 
     if os.path.exists(filename) and force:
@@ -139,21 +152,21 @@ def export_to_json(data, filename=None, force=False):
         with open(filename, "w") as f:
             json.dump(export_data, f, indent=2, default=str)
         logger.info(f"Results exported to {filename}")
-        console.print(f"[green]✓ Results successfully exported to {filename}[/green]")
+        console.print(markup(f"✓ Results successfully exported to {filename}", "green"))
     except Exception as e:
         logger.error(f"Failed to export to {filename}: {e}")
-        console.print(f"[red]✗ Failed to export: {e}[/red]")
+        console.print(markup(f"✗ Failed to export: {e}", "red"))
 
 
 def run_scan(detailed=False, quiet=False):
     global last_scan_results
     if not quiet:
-        console.print("[bold blue]Scanning for listening ports...[/bold blue]")
+        console.print(markup("Scanning for listening ports...", "bold blue"))
     try:
         ports = scan_listening_ports()
         if not ports:
             if not quiet:
-                console.print("[yellow]No listening ports found[/yellow]")
+                console.print(markup("No listening ports found", "yellow"))
             last_scan_results = []
             return []
 
@@ -168,12 +181,12 @@ def run_scan(detailed=False, quiet=False):
     except Exception as e:
         logger.error(f"Scan failed: {e}", exc_info=True)
         if not quiet:
-            console.print(f"[red]Error during scan: {e}[/red]")
+            console.print(markup(f"Error during scan: {e}", "red"))
         return []
 
 
 def print_menu():
-    console.print("\n[bold green]Port Scanner Menu[/bold green]")
+    console.print(markup("\nPort Scanner Menu", "bold green"))
     console.print("1. Scan Ports (Basic)")
     console.print("2. Scan Ports (Detailed)")
     console.print("3. Export Last Scan to JSON")
@@ -182,7 +195,7 @@ def print_menu():
 
 
 def interactive_mode():
-    console.print("[bold]Port Scanner[/bold] - Interactive Mode")
+    console.print(f"{markup('Port Scanner', 'bold')} - Interactive Mode")
 
     while True:
         print_menu()
@@ -199,10 +212,10 @@ def interactive_mode():
         elif choice == 4:
             start_monitor(console=console)
         elif choice == 5:
-            console.print("[blue]Goodbye![/blue]")
+            console.print(markup("Goodbye!", "blue"))
             sys.exit(0)
 
-        console.input("\n[dim]Press Enter to continue...[/dim]")
+        console.input(markup("\nPress Enter to continue...", "dim"))
 
 
 def main():
@@ -232,8 +245,14 @@ def main():
     parser.add_argument(
         "-i", "--interval", type=int, default=2, help="Refresh interval for watch mode (seconds)"
     )
+    parser.add_argument(
+        "--no-color", action="store_true", help="Plain output without colours or styles"
+    )
 
     args = parser.parse_args()
+
+    if args.no_color:
+        configure_output(color=False)
 
     if args.watch:
         start_monitor(interval=args.interval, console=console)
@@ -261,5 +280,5 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        console.print("\n[blue]Goodbye![/blue]")
+        console.print(markup("\nGoodbye!", "blue"))
         sys.exit(0)
