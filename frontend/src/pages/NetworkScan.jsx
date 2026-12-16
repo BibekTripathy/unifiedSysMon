@@ -4,10 +4,12 @@ import { ArrowLeft, ArrowDown, ArrowUp, Loader2, Play, Square } from 'lucide-rea
 import '../index.css';
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
-import { netscanAPI } from '../services/api';
+import { netscanAPI, AuthError } from '../services/api';
 import { progressPercent, sortResults } from '../services/netscan';
 
 const POLL_MS = 1000;
+const MAX_POLL_RETRIES = 5; // failed polls in a row before we give up on the job
+const MAX_ROWS = 1000; // rendering every probe of a /24 on each poll would freeze the page
 const COLUMNS = [
   { key: 'host', label: 'Host' },
   { key: 'port', label: 'Port' },
@@ -27,13 +29,22 @@ const STATE_COLOURS = {
 const inputClass =
   'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm';
 
-/** Turn an API failure into a message that says what the user can do about it. */
-function describeError(err) {
-  if (err.status === 404) {
+/**
+ * Turn an API failure into a message that says what the user can do about it.
+ * `starting` is true only for the start call: there a 404 or 405 means an old server
+ * (2.2.1 and before answer POST /api/netscan with 405 through their catch-all route).
+ * Anywhere else a 404 just means this scan is gone.
+ */
+function describeError(err, starting = false) {
+  if (starting && (err.status === 404 || err.status === 405)) {
     return 'This server does not support network scans. Update the server to a newer version.';
   }
+  if (!starting && err.status === 404) {
+    return 'This scan no longer exists on the server (it may have restarted or the scan was removed).';
+  }
   if (err.status === 403) {
-    return `${err.message} Public addresses are scanned only when the server runs with UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1, and link-local addresses never are.`;
+    // The server's detail already says why (link-local, or public targets not allowed).
+    return err.message || 'The server refused to scan this target.';
   }
   if (err.status === 429) {
     return 'Two scans are already running on this server. Wait for one to finish or cancel it, then try again.';
@@ -56,6 +67,7 @@ function NetworkScan() {
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   const [starting, setStarting] = useState(false);
   const [sort, setSort] = useState({ key: 'host', direction: 'asc' });
 
@@ -70,6 +82,7 @@ function NetworkScan() {
     setJobId(null);
     setJob(null);
     setError('');
+    setWarning('');
   }, [signature]);
 
   const running = job?.state === 'running' || (jobId !== null && job === null);
@@ -80,16 +93,39 @@ function NetworkScan() {
     let stopped = false;
     let timer = null;
 
+    let failures = 0;
+
     const poll = async () => {
       try {
-        const data = await netscanAPI.get(jobId, showAllRef.current);
+        let data = await netscanAPI.get(jobId, false);
+        // The full list (up to 65 536 rows) is fetched once, after the scan has ended.
+        if (data.state !== 'running' && showAllRef.current) data = await netscanAPI.get(jobId, true);
         if (stopped) return;
+        failures = 0;
+        setWarning('');
         setJob(data);
         if (data.state === 'running') timer = setTimeout(poll, POLL_MS);
       } catch (err) {
         if (stopped) return;
-        setError(describeError(err));
-        setJobId(null);
+        if (err instanceof AuthError) {
+          navigate('/login');
+          return;
+        }
+        if (err.status === 404) {
+          setError(describeError(err));
+          setJobId(null);
+          return;
+        }
+        // Network errors and 5xx may be brief: keep the scan and try again with a growing delay.
+        failures += 1;
+        if (failures > MAX_POLL_RETRIES) {
+          setWarning('');
+          setError(`Lost contact with the server (${err.message}). The scan may still be running there; the last results are shown.`);
+          setJobId(null);
+          return;
+        }
+        setWarning(`Could not refresh the scan (${err.message}). Retrying (${failures} of ${MAX_POLL_RETRIES})…`);
+        timer = setTimeout(poll, POLL_MS * 2 ** failures);
       }
     };
     poll();
@@ -98,18 +134,23 @@ function NetworkScan() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [jobId]);
+  }, [jobId, navigate]);
 
   // Ask again straight away when "show all" is toggled on a finished scan.
   useEffect(() => {
-    if (!jobId || job?.state === 'running') return;
-    netscanAPI.get(jobId, showAll).then(setJob).catch((err) => setError(describeError(err)));
+    // While running only open results exist; the poll loop fetches the rest once it ends.
+    if (!jobId || !job || job.state === 'running') return;
+    netscanAPI.get(jobId, showAll).then(setJob).catch((err) => {
+      if (err instanceof AuthError) navigate('/login');
+      else setError(describeError(err));
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAll]);
 
   const start = async (event) => {
     event.preventDefault();
     setError('');
+    setWarning('');
     setStarting(true);
     try {
       const created = await netscanAPI.start({
@@ -122,7 +163,11 @@ function NetworkScan() {
       setJob(null);
       setJobId(created.id);
     } catch (err) {
-      setError(describeError(err));
+      if (err instanceof AuthError) {
+        navigate('/login');
+        return;
+      }
+      setError(describeError(err, true));
     } finally {
       setStarting(false);
     }
@@ -134,14 +179,20 @@ function NetworkScan() {
       // The state turns to "cancelled" shortly after; the running poll loop picks that up.
       setJob(await netscanAPI.cancel(jobId));
     } catch (err) {
+      if (err instanceof AuthError) {
+        navigate('/login');
+        return;
+      }
       setError(describeError(err));
+      if (err.status === 404) setJobId(null);
     }
-  }, [jobId]);
+  }, [jobId, navigate]);
 
   const toggleSort = (key) =>
     setSort((s) => ({ key, direction: s.key === key && s.direction === 'asc' ? 'desc' : 'asc' }));
 
-  const results = sortResults(job?.results ?? [], sort.key, sort.direction);
+  const sorted = sortResults(job?.results ?? [], sort.key, sort.direction);
+  const results = sorted.slice(0, MAX_ROWS);
   const percent = progressPercent(job?.progress);
   const counts = job?.counts ?? {};
 
@@ -260,6 +311,12 @@ function NetworkScan() {
         </div>
       )}
 
+      {warning && (
+        <div role="status" className="mt-4 p-4 rounded-lg bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-sm text-amber-800 dark:text-amber-300">
+          {warning}
+        </div>
+      )}
+
       {(job || jobId) && (
         <section className="mt-6 bg-white dark:bg-slate-800 p-5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-sm">
@@ -290,6 +347,19 @@ function NetworkScan() {
             <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
             Show closed, filtered and error results too
           </label>
+          {showAll && running && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Other states appear when the scan ends; only open ports are listed until then.
+            </p>
+          )}
+          {job?.state === 'failed' && job.error && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400 mt-3">Scan failed: {job.error}</p>
+          )}
+          {sorted.length > MAX_ROWS && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Showing {MAX_ROWS} of {sorted.length} results.
+            </p>
+          )}
 
           <div className="overflow-x-auto mt-3">
             <table className="w-full text-sm text-left">
