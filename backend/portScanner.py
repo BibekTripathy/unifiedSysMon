@@ -21,6 +21,7 @@ def configure_output(color):
     """Switch between coloured output and plain output (--no-color)."""
     global console, use_color
     use_color = color
+    # Prompts take this console too, so prompting and printing share the same plain output.
     console = Console(no_color=not color)
 
 
@@ -129,11 +130,14 @@ def export_to_json(data, filename=None, force=False):
         default_filename = (
             f"scan_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         )
-        filename = Prompt.ask("Enter filename to save JSON", default=default_filename)
+        filename = Prompt.ask(
+            "Enter filename to save JSON", default=default_filename, console=console
+        )
 
     if os.path.exists(filename) and not force:
         confirm = Confirm.ask(
-            markup(f"File '{filename}' already exists. Overwrite?", "yellow")
+            markup(f"File '{filename}' already exists. Overwrite?", "yellow"),
+            console=console,
         )
         if not confirm:
             console.print(markup("Export cancelled.", "blue"))
@@ -200,7 +204,8 @@ def interactive_mode():
     while True:
         print_menu()
         choice = IntPrompt.ask(
-            "Select an option", choices=["1", "2", "3", "4", "5"], show_choices=False
+            "Select an option", choices=["1", "2", "3", "4", "5"], show_choices=False,
+            console=console,
         )
 
         if choice == 1:

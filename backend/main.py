@@ -106,6 +106,11 @@ def get_current_user(
 
 # --- PUBLIC ENDPOINTS ---
 
+def count_users(db: Session) -> int:
+    """The one place that counts accounts; decides whether registration is still open."""
+    return db.query(models.User).count()
+
+
 @app.get("/api/info")
 def get_instance_info(db: Session = Depends(get_db)):
     """
@@ -164,15 +169,14 @@ def register_user(
     
     return {"msg": f"User {new_user.username} successfully created!"}
 
-def count_users(db: Session) -> int:
-    """The one place that counts accounts; decides whether registration is still open."""
-    return db.query(models.User).count()
-
-
 # Failed logins per client address: (count, first_failure_at). In memory only, which
 # is enough to make an online password guess impractical without adding a dependency
 # or a table; it resets when the service restarts.
 _FAILED_LOGINS: dict[str, tuple[int, float]] = {}
+
+
+MAX_LOGIN_FAILURES = 10
+LOGIN_LOCKOUT_SECONDS = 300
 
 
 def reset_runtime_state() -> None:
@@ -180,10 +184,6 @@ def reset_runtime_state() -> None:
     _FAILED_LOGINS.clear()
     process_service.reset_priming()
     docker_service.reset()
-
-
-MAX_LOGIN_FAILURES = 10
-LOGIN_LOCKOUT_SECONDS = 300
 
 
 def _login_blocked(client: str) -> int:

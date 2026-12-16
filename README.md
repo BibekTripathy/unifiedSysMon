@@ -194,7 +194,8 @@ scripts/run_tests.sh backend frontend-lint       # or only some suites
 ```
 
 It runs each suite even if an earlier one fails, prints a PASS/FAIL table with the
-time per suite, and exits non-zero if anything failed.
+time per suite, and exits non-zero if anything failed. The script needs bash: on Windows run it from Git Bash
+or WSL, or run the commands in the table directly.
 
 | Suite | Runs |
 | --- | --- |
