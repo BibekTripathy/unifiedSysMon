@@ -50,9 +50,15 @@ async function request(path, options = {}) {
     throw new AuthError();
   }
 
-  if (!json) throw new Error(`Unexpected response from ${target.label} (HTTP ${status}).`);
+  if (!json) {
+    const err = new Error(`Unexpected response from ${target.label} (HTTP ${status}).`);
+    err.status = status;
+    throw err;
+  }
   if (!ok || (json.status !== 'success' && !json.success)) {
-    throw new Error(json.error || formatErrorDetail(json.detail, `Request failed (HTTP ${status}).`));
+    const err = new Error(json.error || formatErrorDetail(json.detail, `Request failed (HTTP ${status}).`));
+    err.status = status; // lets callers react to 403/404/429 without parsing the message
+    throw err;
   }
   return json;
 }
@@ -121,4 +127,12 @@ export const dockerAPI = {
       body: JSON.stringify({ action }),
     }),
   getLogs: (id, tail = 100) => request(`/api/docker/containers/${id}/logs?tail=${tail}`).then((r) => r.logs),
+};
+
+export const netscanAPI = {
+  start: (params) =>
+    request('/api/netscan', { method: 'POST', body: JSON.stringify(params) }).then((r) => r.data),
+  get: (id, includeAll = false) =>
+    request(`/api/netscan/${encodeURIComponent(id)}${includeAll ? '?include=all' : ''}`).then((r) => r.data),
+  cancel: (id) => request(`/api/netscan/${encodeURIComponent(id)}`, { method: 'DELETE' }).then((r) => r.data),
 };
