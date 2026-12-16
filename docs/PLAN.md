@@ -100,3 +100,165 @@ provide these interfaces exactly.
 5. `backend/requirements.txt` pins every runtime package to the latest version that passes
    M0 on Python 3.11.
 6. CI is green on the pull request.
+
+## M1: bug fixes
+
+Status of the findings (reproduced read-only on `d6d24ad`, 2026-12-16): 1, 2, 3, 4, 6, 7, 10,
+12, 13 reproduced by running the code (13 is 3N+1 calls, since `c.image` is read twice);
+5, 8, 9, 11, 14 confirmed by reading the code. Items 5 and 9 are exempt from test-first.
+
+### Subtasks and file ownership
+
+| # | Piece | Agent | Owns |
+|---|---|---|---|
+| T | M1 tests | sonnet (test) | `backend/tests/m1/**` (new, with its own `conftest.py`), `frontend/tests/m1-*.test.mjs` (new) |
+| A | Scanner, mapper, comparator, monitor, CLI (items 1, 2, 3, 4) | sonnet | `backend/modules/scanner.py`, `backend/modules/mapper.py`, `backend/modules/comparator.py`, `backend/modules/monitor.py`, `backend/portScanner.py` |
+| B | API errors, bounds, kill guard, register race, login limiter, Docker list, `sampled_at` (items 6, 7, 8, 10, 11, 13, 14 backend) | sonnet | `backend/main.py`, `backend/modules/process_service.py`, `backend/modules/docker_service.py`, `backend/modules/login_limiter.py` (new) |
+| K | Signing key file (item 12) | sonnet | `backend/settings.py` |
+| F | Frontend (items 1, 6, 9, 14 frontend) | sonnet | `frontend/src/**` |
+| D | Docker deployment (item 5) | sonnet | `docker-compose.yml`, `Dockerfile`, `README.md` |
+
+The frontend runner only reads `frontend/tests/*.test.mjs`, so M1's frontend tests are new
+files named `m1-*.test.mjs` in that folder rather than a subfolder.
+
+### Interfaces the tests use
+
+Fakes: psutil is faked by patching `psutil.net_connections`, `psutil.Process`,
+`psutil.process_iter` (public functions). A fake connection has `fd, family, type, laddr,
+raddr, status, pid`; `laddr` is `(ip, port)` as a namedtuple with fields `ip` and `port`
+(indexable, like psutil's), `raddr` is `()` when there is no remote address. UDP sockets
+have `type == socket.SOCK_DGRAM` and `status == psutil.CONN_NONE`. Docker is faked through
+`docker_service.set_docker_client_factory`. Time-based behaviour uses `time.monotonic()`.
+
+**1. Scope** — `modules.scanner.classify_address(ip: str) -> tuple[str, bool]` returns
+`(scope, exposed)`:
+- `"loopback"`, `False` for 127.0.0.0/8, `::1`, and IPv4-mapped loopback (`::ffff:127.x.x.x`).
+- `"all_interfaces"`, `True` for `0.0.0.0`, `::` (and `::ffff:0.0.0.0`).
+- `"address"`, `True` for any other address, including link-local with a zone
+  (`fe80::1%eth0`) and strings that do not parse.
+Every scan entry (from `scan_listening_ports()` and `/api/scan`) has `scope` (one of the
+three) and `exposed` (bool). Existing fields (`protocol`, `port`, `ip`, `pid`,
+`process_name`) keep their names.
+
+**2. UDP** — `scan_listening_ports()` returns TCP sockets with `status == CONN_LISTEN`
+and UDP sockets that have a local address and `raddr == ()`, with `protocol` `"TCP"` or
+`"UDP"`. Connected UDP sockets (non-empty `raddr`) and TCP sockets in other states are left
+out.
+
+**3. No waiting, one lookup per PID** — during one `GET /api/scan` (scanner plus mapper):
+`psutil.Process(pid)` is constructed at most once per distinct PID; `cpu_percent` is never
+called with an `interval` above 0 (or not called at all); `time.sleep` is never called.
+`cpu_percent` may be missing or `null` in scan entries; `memory_mb`, `process_name`,
+`process_user`, `exe_path`, `cmdline`, `status` stay.
+
+**4. Comparison** — `modules.comparator.compare_scans(baseline, current) -> (added,
+removed, changed)` keys entries by `(protocol, ip, port)`. Each `changed` item has
+`protocol`, `ip`, `port`, `old_process`, `new_process`.
+`modules.monitor.describe_changes(added, removed, changed) -> list[str]`: one plain-text
+line per event (no rich markup, no timestamp); every line contains `<ip>:<port>/<protocol>`
+for its entry (IPv6 addresses in brackets: `[::]:22/TCP`).
+
+**6. Errors** (status codes only; the response never contains the exception text):
+
+| Endpoint | Condition | Status |
+|---|---|---|
+| any route | unexpected exception (e.g. a psutil call raising `RuntimeError`) | 500 |
+| `GET /api/scan` | `psutil.AccessDenied` or `PermissionError` | 403 |
+| `POST /api/processes/{pid}/kill` | no such process (`psutil.NoSuchProcess`) | 404 |
+| | `psutil.AccessDenied` while terminating | 403 |
+| | success (`psutil.Process(pid).terminate()` called once) | 200, `status == "success"` |
+| `GET /api/docker/containers` | Docker unavailable (factory raises) | 503 |
+| `POST /api/docker/containers/{id}/control` (JSON `{"action": ...}`) | action not one of `start`, `stop`, `restart`, `remove` | 422 |
+| | Docker unavailable | 503 |
+| | `containers.get` raises `docker.errors.NotFound` | 404 |
+| | success (the matching container method called once) | 200 |
+| `GET /api/docker/containers/{id}/logs` | Docker unavailable | 503 |
+| | not found | 404 |
+| | success | 200, `logs` is a string |
+
+**7. Bounds** — `GET /api/processes?limit=` accepts 1–500 (default 50), else 422.
+`GET /api/docker/containers/{id}/logs?tail=` accepts 1–5000 (default 100), else 422.
+
+**8. Kill guard** — `POST /api/processes/{pid}/kill` returns 403 and never calls
+`terminate` for PID 0, PID 1, `os.getpid()`, and every PID in
+`psutil.Process(os.getpid()).parents()`. Tests fake `psutil.Process` for every PID
+(including `os.getpid()`), so no real process is signalled.
+
+**10. Registration race** — two concurrent `POST /api/register` on a fresh database, with
+`main.count_users` patched to wait on a `threading.Barrier(2)` (short timeout,
+`BrokenBarrierError` caught) before counting: exactly one account exists afterwards, and the
+two statuses are 200 and 401.
+
+**11. Login limiter** — `modules.login_limiter.LoginLimiter(max_entries=10_000,
+max_failures=10, lockout_seconds=300, clock=time.monotonic)` with:
+- `seconds_blocked(address) -> int`: seconds left, 0 when the address may try.
+- `record_failure(address) -> None`, `record_success(address) -> None`.
+- `len(limiter)`: number of stored entries, never more than `max_entries + 1` (the `+ 1`
+  is the shared overflow entry).
+Behaviour matches today's lockout (count from the first failure; blocked once
+`max_failures` failures fall within `lockout_seconds` of the first; expired entries are
+forgotten; success clears the address). When the table is full, a new address evicts an
+expired entry first, then the oldest entry that is not locked out; if every entry is locked
+out, the new address is counted in one shared overflow entry (so it can be locked out too).
+A flood of new addresses never clears an existing lockout. All methods are safe to call
+from many threads at once. `main.login_limiter` is the instance `/api/login` uses, and
+`reset_runtime_state()` clears it.
+
+**12. Signing key** — `settings.load_or_create_secret_key(data_dir) -> str` (`data_dir`
+is a `pathlib.Path`; the file is `data_dir / "secret.key"`):
+- existing non-empty file: its stripped content is returned, the file is not rewritten.
+- no file: created with `os.open(..., O_CREAT | O_EXCL | O_WRONLY, 0o600)`, so on POSIX
+  its mode is 0600 even with umask 0 and without any `chmod` call.
+- the file exists but is empty: re-read until it has content, for up to 2 seconds.
+- two threads calling at once on an empty folder both return the same key.
+`UNIFIEDSYSMON_SECRET_KEY` still takes priority (unchanged).
+
+**13. Docker list** — `docker_service.list_containers()` makes exactly one Docker API
+call, `client.containers.list(all=True, sparse=True)`, and never reads `container.image`
+or calls `reload`/`inspect`. From sparse data (`attrs` with `Id`, `Names` like `["/web"]`,
+`Image`, `State` like `"running"`, `Status` like `"Up 2 hours"`; `container.name` is
+`None`) each item is `{"id": Id[:12], "name": "web", "status": State, "image": Image,
+"state": {"Running": State == "running", "Status": State}}` — `state` keeps the object shape
+older frontends read (`state.Running`). `GET /api/docker/containers` returns these in `data`.
+
+**14. Metrics time** — `GET /api/metrics` returns `data.sampled_at`, the server's
+`time.time()` when the sample was taken (float seconds). Existing fields unchanged.
+
+**Frontend pure functions** (ES modules, tested with node):
+- `frontend/src/services/errorDetail.js`: `formatErrorDetail(detail, fallback) -> string`.
+  A non-empty string is returned as is; a list of validation errors (`{loc, msg}`) becomes
+  `"<field>: <msg>"` per item (field = last element of `loc`), joined with `"; "`; an object
+  with `msg` gives `msg`; anything else (null, empty, unknown shape) gives `fallback`.
+- `frontend/src/services/rates.js`: `networkRate(prev, curr) -> number` (bytes per second).
+  Samples look like `{ network: { bytes_sent, bytes_recv }, sampled_at?, received_at? }`.
+  Elapsed time is `curr.sampled_at - prev.sampled_at` (seconds) when both are numbers,
+  otherwise `(curr.received_at - prev.received_at) / 1000` (milliseconds, stamped by the
+  client — for servers before this change). If elapsed time is unknown or not positive, the
+  rate is 0. Byte deltas below zero (counter reset) count as 0.
+- `frontend/src/services/scope.js`: `describeScope(scope) -> { label, tone }` with tone
+  `"safe"` for `loopback` and the old `localhost`, `"danger"` for `all_interfaces` and the
+  old `external`, `"warning"` for `address`, `"neutral"` for anything else (label = the
+  value given, or `"unknown"` when missing); and `scopeRank(scope) -> number` for sorting,
+  most exposed first: `all_interfaces`/`external` < `address` < `loopback`/`localhost` <
+  unknown.
+
+### Acceptance criteria
+
+1. Every M1 test (except items 5 and 9, exempt) fails on the M0 code for the reason its
+   item states, and passes after the implementation; M0 tests still pass.
+2. Item 1: the dashboard badge, colours and sorting use `describeScope`/`scopeRank`; the
+   CLI and live monitor show the new scopes (all_interfaces in red).
+3. Item 4: the live monitor's messages come from `describe_changes` and include the address.
+4. Item 5: `docker-compose.yml` and the README snippet use host networking (no `ports:`),
+   report host disks through a read-only host mount or document the limitation, use or
+   remove the `/proc` and `/sys` mounts, and the README says why each privilege is needed.
+   `docker compose config` passes. Manual check for Bibek: on his server, `ss -tulpn`
+   matches the UI.
+5. Item 6: `api.js` uses `formatErrorDetail` in both error paths; unexpected errors are
+   logged with the traceback (`logger.exception`).
+6. Item 9: removing a container asks for confirmation naming the container (manual check).
+7. Item 13: `print` calls in `docker_service.py` are replaced by the logger.
+8. Item 14: `SystemMetrics.jsx` uses `networkRate` for the tile and the chart, stamping
+   `received_at` on each sample.
+9. Compatibility (CLAUDE.md 1.6): no existing response field is renamed or changes shape,
+   except that `scope` now carries the new values (the prompt's item 1).
