@@ -3,6 +3,17 @@ import docker
 class DockerService:
     def __init__(self):
         self.client = None
+        self._factory = docker.from_env
+
+    def set_docker_client_factory(self, factory):
+        """Use `factory()` to build the client; None restores `docker.from_env`."""
+        self._factory = factory or docker.from_env
+        # A client built by the old factory must not outlive it.
+        self.client = None
+
+    def reset(self):
+        """Drop the cached client and the custom factory."""
+        self.set_docker_client_factory(None)
 
     def get_client(self):
         if self.client:
@@ -13,7 +24,7 @@ class DockerService:
                 self.client = None
         
         try:
-            self.client = docker.from_env()
+            self.client = self._factory()
             self.client.ping()  # Verify connection
             return self.client
         except Exception as e:

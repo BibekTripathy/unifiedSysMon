@@ -5,6 +5,10 @@ class ProcessService:
     def __init__(self):
         self._primed = False
 
+    def reset_priming(self):
+        """Forget the CPU priming pass so the next listing primes again."""
+        self._primed = False
+
     def list_processes(self, limit=50):
         if not self._primed:
             # Prime CPU data (first pass)
