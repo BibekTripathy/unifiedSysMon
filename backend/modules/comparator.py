@@ -24,8 +24,8 @@ def compare_scans(baseline, current):
     if current is None:
         current = []
 
-    base_map = {(p["protocol"], p["port"]): p for p in baseline}
-    curr_map = {(p["protocol"], p["port"]): p for p in current}
+    base_map = {(p["protocol"], p.get("ip", ""), p["port"]): p for p in baseline}
+    curr_map = {(p["protocol"], p.get("ip", ""), p["port"]): p for p in current}
 
     base_keys = set(base_map.keys())
     curr_keys = set(curr_map.keys())
@@ -39,8 +39,9 @@ def compare_scans(baseline, current):
         if b_proc != c_proc:
             changed.append(
                 {
-                    "port": k[1],
                     "protocol": k[0],
+                    "ip": k[1],
+                    "port": k[2],
                     "old_process": b_proc,
                     "new_process": c_proc,
                 }

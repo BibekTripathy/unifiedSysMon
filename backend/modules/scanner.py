@@ -1,58 +1,73 @@
+import ipaddress
 import psutil
 import socket
 from utils.logger import logger
 
 
-def scan_listening_ports():
-    results = []
+# Process objects for the scan in progress, so scanner and mapper share one
+# lookup per PID. Reset at the start of every scan.
+_scan_processes = {}
+
+
+def process_for(pid):
+    """psutil.Process for pid, built once per scan. Raises psutil errors."""
+    if pid not in _scan_processes:
+        _scan_processes[pid] = psutil.Process(pid)
+    return _scan_processes[pid]
+
+
+def classify_address(ip):
+    """Return (scope, exposed) for a bind address."""
     try:
-        for conn in psutil.net_connections(kind="inet"):
-            if conn.status != psutil.CONN_LISTEN:
-                continue
-            if not conn.laddr or len(conn.laddr) < 2:
-                continue
-            ip = conn.laddr[0]
-            port = conn.laddr[1]
-            if conn.type == socket.SOCK_STREAM:
-                proto = "TCP"
-            elif conn.type == socket.SOCK_DGRAM:
-                proto = "UDP"
-            else:
-                proto = "OTHER"
-            ip_str = str(ip)
-            if (
-                ip_str.startswith("127.")
-                or ip_str == "::1"
-                or ip_str == "0.0.0.0"
-                or ip_str == "::"
-            ):
-                scope = "localhost"
-            else:
-                scope = "external"
+        # Link-local IPv6 addresses carry a "%zone" suffix that ipaddress rejects.
+        addr = ipaddress.ip_address(str(ip).split("%", 1)[0])
+    except ValueError:
+        return "address", True
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    if addr.is_unspecified:
+        return "all_interfaces", True
+    if addr.is_loopback:
+        return "loopback", False
+    return "address", True
 
-            try:
-                process = psutil.Process(conn.pid) if conn.pid else None
-                process_name = process.name() if process else "Unknown"
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                process_name = "Unknown"
 
-            results.append(
-                {
-                    "protocol": proto,
-                    "port": port,
-                    "ip": ip_str,
-                    "scope": scope,
-                    "pid": conn.pid,
-                    "process_name": process_name,
-                }
-            )
+def scan_listening_ports():
+    """List listening TCP sockets and unconnected UDP sockets.
 
-        logger.info(f"Discovered {len(results)} listening ports")
+    Errors from psutil propagate so callers can report them. The mapper adds
+    the remaining process details.
+    """
+    results = []
+    _scan_processes.clear()
+    for conn in psutil.net_connections(kind="inet"):
+        if not conn.laddr or len(conn.laddr) < 2:
+            continue
+        if conn.type == socket.SOCK_STREAM and conn.status == psutil.CONN_LISTEN:
+            proto = "TCP"
+        elif conn.type == socket.SOCK_DGRAM and not conn.raddr:
+            proto = "UDP"
+        else:
+            continue
+        ip_str = str(conn.laddr[0])
+        scope, exposed = classify_address(ip_str)
+        try:
+            process_name = process_for(conn.pid).name() if conn.pid else "Unknown"
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            process_name = "Unknown"
+        results.append(
+            {
+                "protocol": proto,
+                "port": conn.laddr[1],
+                "ip": ip_str,
+                "scope": scope,
+                "exposed": exposed,
+                "pid": conn.pid,
+                "process_name": process_name,
+            }
+        )
 
-    except Exception as e:
-        logger.error(f"Error scanning ports: {e}", exc_info=True)
-        return []
-
+    logger.info(f"Discovered {len(results)} listening ports")
     return results
 
 

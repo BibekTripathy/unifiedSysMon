@@ -9,7 +9,7 @@ from rich.table import Table
 from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
 from modules.comparator import load_scan_from_file, compare_scans
-from modules.monitor import start_monitor
+from modules.monitor import start_monitor, SCOPE_COLOURS, format_endpoint
 from utils.logger import logger
 
 console = Console()
@@ -77,7 +77,7 @@ def render_table(data, detailed=False):
 
         # colour code according to scope (plain under --no-color)
         scope = d.get("scope", "")
-        row_data[3] = markup(scope, "green" if scope == "localhost" else "red")
+        row_data[3] = markup(row_data[3], SCOPE_COLOURS.get(scope, "white"))
 
         table.add_row(*row_data)
 
@@ -94,27 +94,27 @@ def print_diff_report(added, removed, changed):
     header = {} if use_color else {"header_style": ""}
     table = Table(title="Scan Comparison Report", **header)
     table.add_column("Type", **col_style("bold"))
-    table.add_column("Port")
+    table.add_column("Address")
     table.add_column("Details")
 
     for p in added:
         table.add_row(
             markup("[+] New", "green"),
-            f"{p['port']}/{p['protocol']}",
+            format_endpoint(p),
             f"Process: {p.get('process_name', 'N/A')}",
         )
 
     for p in removed:
         table.add_row(
             markup("[-] Closed", "red"),
-            f"{p['port']}/{p['protocol']}",
+            format_endpoint(p),
             f"Was: {p.get('process_name', 'N/A')}",
         )
 
     for p in changed:
         table.add_row(
             markup("[~] Changed", "yellow"),
-            f"{p['port']}/{p['protocol']}",
+            format_endpoint(p),
             f"{p['old_process']} -> {p['new_process']}",
         )
 
