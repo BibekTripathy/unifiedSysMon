@@ -262,3 +262,155 @@ older frontends read (`state.Running`). `GET /api/docker/containers` returns the
    `received_at` on each sample.
 9. Compatibility (CLAUDE.md 1.6): no existing response field is renamed or changes shape,
    except that `scope` now carries the new values (the prompt's item 1).
+
+## M2: concurrent network scanner
+
+A TCP connect scanner for hosts on the network (source: the session prompt, section 4).
+
+### Subtasks and file ownership
+
+| # | Piece | Agent | Owns |
+|---|---|---|---|
+| T | M2 tests | sonnet (test) | `backend/tests/m2/**` (new, own `conftest.py`), `frontend/tests/m2-*.test.mjs` (new) |
+| E | Engine: parsing, target checks, probes, presets | sonnet | `backend/modules/netscan.py` (new), `backend/config/port_presets.yaml` (new) |
+| J | Jobs, API routes, lifespan | sonnet | `backend/modules/netscan_jobs.py` (new), `backend/main.py` |
+| P | Bundle the whole `backend/config/` folder | haiku | `desktop/scripts/build-sidecar.mjs`, `.github/workflows/release.yml` |
+| C | CLI `netscan` subcommand | sonnet | `backend/portScanner.py` |
+| F | "Network scan" page | sonnet | `frontend/src/**` |
+| B | Benchmark and docs (after E, J, C) | sonnet | `scripts/bench_netscan.py` (new), `docs/benchmark.md` (new), `README.md` |
+
+### Interfaces the tests use
+
+**Engine** (`backend/modules/netscan.py`)
+
+- Errors: `NetscanError(ValueError)` with subclasses `InvalidTarget`, `InvalidPorts`,
+  `ScanTooLarge` (the API answers 422) and `TargetNotAllowed` (the API answers 403).
+- Limits (module constants): `MAX_HOSTS = 256`, `MAX_PROBES = 65_536`,
+  `MIN_CONCURRENCY = 1`, `MAX_CONCURRENCY = 500`, `DEFAULT_CONCURRENCY = 200`,
+  `MIN_TIMEOUT_MS = 50`, `MAX_TIMEOUT_MS = 5000`, `DEFAULT_TIMEOUT_MS = 800`,
+  `GLOBAL_CONNECTION_LIMIT = 512`, `BANNER_BYTES = 256`.
+- `parse_ports(spec: str) -> list[int]`: `"22,80,443,8000-8100"` (spaces allowed) or a
+  preset name (`"top100"`); returns sorted unique ports in 1–65535. Empty, malformed,
+  reversed ranges (`"90-80"`), out-of-range numbers or an unknown preset raise
+  `InvalidPorts`.
+- `load_presets() -> dict[str, list[int]]`: read from `backend/config/port_presets.yaml`
+  (found from source and when frozen, like `criticalPorts.yaml`); `top100` has exactly 100
+  distinct ports.
+- `is_allowed_address(ip: str, allow_public: bool) -> bool`, judged with **explicit network
+  lists** (never `is_private`/`is_global`):
+  - always refused, even with `allow_public`: link-local `169.254.0.0/16` and `fe80::/10`;
+    unspecified (`0.0.0.0/8`, `::`), multicast (`224.0.0.0/4`, `ff00::/8`) and
+    `255.255.255.255`.
+  - allowed by default: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+    `100.64.0.0/10`, `::1`, `fc00::/7`.
+  - IPv4-mapped (`::ffff:0:0/96`), NAT64 (`64:ff9b::/96`, last 32 bits) and 6to4
+    (`2002::/16`, bits 16–47) addresses are judged by the embedded IPv4 address (so
+    `::ffff:169.254.169.254` is always refused, `::ffff:192.168.1.5` is allowed).
+    Teredo (`2001::/32`) counts as public.
+  - everything else is public: allowed only with `allow_public`.
+- `build_plan(targets: str, ports: str, *, resolver=None, allow_public=False) -> ScanPlan`:
+  - `targets`: one or more entries separated by commas and/or whitespace; each is an IP,
+    a CIDR (IPv4 or IPv6) or a hostname. `resolver(hostname) -> list[str]` (IP strings);
+    the default uses `socket.getaddrinfo`. The resolver is called **once** per hostname,
+    every address it returns is checked, and only those addresses are probed (never the
+    hostname again).
+  - a CIDR contributes its usable hosts (`ip_network(..., strict=False).hosts()`; a /24 is
+    254 hosts); the size is checked before listing, so `10.0.0.0/8` fails fast.
+  - duplicates are removed; host order is stable (first seen).
+  - more than `MAX_HOSTS` hosts or more than `MAX_PROBES` probes (hosts × ports) raises
+    `ScanTooLarge`; an unparsable entry or a hostname that does not resolve raises
+    `InvalidTarget`; any address that is not allowed raises `TargetNotAllowed`.
+  - `ScanPlan` has `hosts: list[str]`, `ports: list[int]`, and `total` (= hosts × ports).
+- `guess_service(port: int, banner: str | None) -> str | None`: banner hints first
+  (`"SSH-"` → `"SSH"`, `"HTTP/"` → `"HTTP"`, `"220"` with `FTP` → `"FTP"`, `"220"` with
+  `SMTP` → `"SMTP"`), then `criticalPorts.yaml` by port, else `None`.
+- `async probe(host, port, *, timeout_ms, banner=False, connect=None) -> dict`:
+  `connect(host, port)` is an async callable returning `(reader, writer)`; the default is
+  `asyncio.open_connection`. Wrapped in `asyncio.wait_for`. Result
+  `{"host", "port", "state", "latency_ms", "banner", "service"}`:
+  - `"open"` on success (latency in ms as a number), `"closed"` on
+    `ConnectionRefusedError` (latency a number), `"filtered"` on timeout (latency `None`),
+    `"error"` on any other `OSError`, including `EMFILE` (latency `None`); never raises for
+    these.
+  - with `banner=True` and an open port: read up to `BANNER_BYTES` bytes with a short
+    timeout (at most 1 s and at most `timeout_ms`), keep printable ASCII only, strip; `None`
+    if nothing printable arrived. `banner` is `None` otherwise.
+  - the writer is always closed.
+- `async run_scan(plan, *, concurrency, timeout_ms, banner=False, connect=None,
+  on_result=None, global_limit=None) -> list[dict]`: probes every host × port with at most
+  `concurrency` probes in flight (an `asyncio.Semaphore`), and also inside `global_limit`
+  (a shared semaphore) when given; calls `on_result(result)` for each finished probe;
+  returns all results. Cancelling the task stops it promptly.
+
+**Jobs** (`backend/modules/netscan_jobs.py`): `job_manager`, one instance, owns a background
+thread that runs its own asyncio event loop; the thread starts on the first job.
+- `set_connect(fn | None)`, `set_resolver(fn | None)`: test seams (`None` restores the
+  default). `main.reset_runtime_state()` cancels every job, clears the registry and restores
+  both defaults.
+- `shutdown()`: cancels running jobs and stops the thread; called from a FastAPI lifespan
+  handler in `main.py` (new) and by `reset_runtime_state()`.
+- At most `MAX_RUNNING_JOBS = 2` running jobs per instance; the registry keeps the newest
+  `MAX_KEPT_JOBS = 20` jobs (oldest finished dropped first). All probes of all jobs share
+  one `GLOBAL_CONNECTION_LIMIT` semaphore.
+- Jobs are keyed by owner `user.id` (desktop `LocalUser` is id 0).
+
+**HTTP** (login required on every route: 401 without one)
+
+- `POST /api/netscan`, JSON `{"targets": str, "ports": str = "top100", "concurrency": int =
+  200, "timeout_ms": int = 800, "banner": bool = false}`:
+  - 202 `{"status": "success", "data": {"id": str, "state": "running", "progress":
+    {"done": 0, "total": N}}}`.
+  - 422 for invalid targets or ports, `ScanTooLarge`, concurrency outside 1–500, timeout
+    outside 50–5000; 403 for `TargetNotAllowed`; 429 when two jobs are already running.
+  - public targets are allowed only when `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1` (read through
+    `settings.env("NETSCAN_ALLOW_PUBLIC")` at request time); link-local never.
+- `GET /api/netscan/{id}` (optional `?include=all`): 200 `{"status": "success", "data":
+  {"id", "state", "targets", "ports", "concurrency", "timeout_ms", "banner", "progress":
+  {"done", "total"}, "counts": {"open", "closed", "filtered", "error"}, "results": [...],
+  "started_at", "finished_at"}}`. `state` is `"running"`, `"completed"`, `"cancelled"` or
+  `"failed"`. `results` holds the open probes so far; with `include=all`, every finished
+  probe. 404 for an unknown id or another user's job.
+- `DELETE /api/netscan/{id}`: cancels; 200 with the same `data` (state becomes
+  `"cancelled"` shortly after). 404 for unknown or another user's job.
+- `GET /api/netscan`: the caller's jobs, newest first, without `results`.
+
+**Frontend pure functions** (`frontend/src/services/netscan.js`, tested with node):
+- `progressPercent(progress) -> number`: 0–100, rounded down; 0 when `total` is 0 or the
+  value is missing.
+- `sortResults(results, key, direction) -> array`: a new sorted array; `host` sorts by
+  address numerically (IPv4 before IPv6, `10.0.0.9` before `10.0.0.10`), `port` and
+  `latency_ms` numerically with `null` last, others as strings; `direction` `"asc"` or
+  `"desc"`.
+
+### Test notes
+
+- `open`: a loopback listener on an ephemeral port. `closed`: a port bound and then closed,
+  probed with `timeout_ms=5000`, because Windows retries a refused loopback connection for
+  about 2 seconds and the 800 ms default would report it as `filtered`. (The README notes
+  that short timeouts on Windows can show closed ports as filtered.)
+- `filtered`, timeouts and `EMFILE` through the injected connect function; no test waits
+  for a real timeout.
+- Banner: a local server that sends `SSH-2.0-test\r\n` (banner `"SSH-2.0-test"`, service
+  `"SSH"`).
+- Target validation with a fake resolver; resolve-once checks the resolver call count and
+  that only checked addresses are probed.
+- Jobs API: through `job_manager.set_connect` with a connect function that blocks until
+  cancelled (for the two-job cap and cancel) or returns at once.
+
+### Acceptance criteria
+
+1. Every M2 test fails on the M1 code for the missing feature and passes after; M0 and M1
+   tests still pass.
+2. Scans never block other requests; the lifespan handler stops jobs on shutdown.
+3. PyInstaller bundles the whole `backend/config/` folder in `build-sidecar.mjs` and both
+   steps of `release.yml`, and the frozen lookup finds `port_presets.yaml` (checked with a
+   one-file build).
+4. The "Network scan" page: targets, preset or custom ports, concurrency, timeout, banner
+   toggle, progress bar, sortable results, cancel; polls with `request()`; older servers
+   (404 on `/api/netscan`) get a clear message.
+5. `portScanner.py netscan <targets> [--ports ...] [--concurrency N] [--timeout-ms N]
+   [--banner] [--all]` prints a results table.
+6. `scripts/bench_netscan.py` compares concurrency 1, 50, 200, 500 on loopback and with
+   simulated latency (labelled as simulated), takes an optional target address, and prints
+   a table; `docs/benchmark.md` has measured numbers with the machine described; README
+   has the feature, its limits and a short benchmark table.
