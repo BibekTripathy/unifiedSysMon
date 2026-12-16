@@ -1,9 +1,14 @@
 import sys
 import json
 import argparse
+import asyncio
+import ipaddress
 import os
+import time
 from datetime import datetime
 from rich.console import Console
+from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
+from rich.markup import escape
 from rich.prompt import Prompt, IntPrompt, Confirm
 from rich.table import Table
 from modules.scanner import scan_listening_ports
@@ -11,6 +16,8 @@ from modules.mapper import processes_map
 from modules.comparator import load_scan_from_file, compare_scans
 from modules.monitor import start_monitor, SCOPE_COLOURS, format_endpoint
 from utils.logger import logger
+import settings
+from modules import netscan
 
 console = Console()
 use_color = True
@@ -225,6 +232,122 @@ def interactive_mode():
         console.input(markup("\nPress Enter to continue...", "dim"))
 
 
+STATE_COLOURS = {"open": "green", "closed": "red", "filtered": "yellow", "error": "magenta"}
+
+
+def _host_sort_key(host):
+    """Numeric host order, IPv4 before IPv6 (version 4 < 6)."""
+    ip = ipaddress.ip_address(host)
+    return (ip.version, int(ip))
+
+
+def render_netscan_table(results, show_all, with_banner):
+    """Print the results table; only open ports unless show_all."""
+    shown = [r for r in results if show_all or r["state"] == "open"]
+    shown.sort(key=lambda r: (_host_sort_key(r["host"]), r["port"]))
+    if not shown:
+        console.print(markup("No open ports found (use --all to list every probe)", "yellow"))
+        return
+
+    table = Table(title=" Network Scan")
+    table.add_column("Host", **col_style("cyan"))
+    table.add_column("Port", justify="right", **col_style("bold"))
+    table.add_column("State")
+    table.add_column("Latency (ms)", justify="right", **col_style("dim"))
+    table.add_column("Service", **col_style("green"))
+    if with_banner:
+        table.add_column("Banner", overflow="fold", **col_style("dim"))
+
+    for r in shown:
+        latency = "-" if r["latency_ms"] is None else f"{r['latency_ms']:.1f}"
+        row = [
+            r["host"],
+            str(r["port"]),
+            markup(r["state"], STATE_COLOURS.get(r["state"], "white")),
+            latency,
+            r["service"] or "",
+        ]
+        if with_banner:
+            row.append(escape(r["banner"] or ""))
+        table.add_row(*row)
+    console.print(table)
+
+
+def print_netscan_summary(results, total, started, interrupted):
+    counts = {state: 0 for state in ("open", "closed", "filtered", "error")}
+    for r in results:
+        counts[r["state"]] = counts.get(r["state"], 0) + 1
+    elapsed = time.monotonic() - started
+    parts = ", ".join(f"{n} {state}" for state, n in counts.items())
+    note = " (interrupted)" if interrupted else ""
+    console.print(
+        markup(f"{parts} | {len(results)} of {total} probes | {elapsed:.1f} s{note}", "dim")
+    )
+
+
+def run_netscan(args):
+    """The `netscan` subcommand. Returns the process exit code."""
+    if not netscan.MIN_CONCURRENCY <= args.concurrency <= netscan.MAX_CONCURRENCY:
+        console.print(markup(
+            f"Error: --concurrency must be {netscan.MIN_CONCURRENCY}-{netscan.MAX_CONCURRENCY}", "red"))
+        return 2
+    if not netscan.MIN_TIMEOUT_MS <= args.timeout_ms <= netscan.MAX_TIMEOUT_MS:
+        console.print(markup(
+            f"Error: --timeout-ms must be {netscan.MIN_TIMEOUT_MS}-{netscan.MAX_TIMEOUT_MS}", "red"))
+        return 2
+
+    allow_public = settings.env("NETSCAN_ALLOW_PUBLIC") == "1"
+    try:
+        # All target checks happen here, before any connection is made.
+        plan = netscan.build_plan(args.targets, args.ports, allow_public=allow_public)
+    except netscan.TargetNotAllowed as e:
+        console.print(markup(
+            f"Error: {e} (public targets need UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1; link-local is never allowed)", "red"))
+        return 2
+    except netscan.NetscanError as e:
+        console.print(markup(f"Error: {e}", "red"))
+        return 2
+
+    console.print(markup(
+        f"Scanning {len(plan.hosts)} host(s) x {len(plan.ports)} port(s) = {plan.total} probes",
+        "bold blue"))
+
+    results = []
+    started = time.monotonic()
+    interrupted = False
+    # Colour mode gets a live bar; plain mode prints a line every 10 %.
+    fancy = use_color and console.is_terminal
+    progress = Progress(
+        TextColumn("{task.description}"), BarColumn(),
+        TextColumn("{task.completed}/{task.total}"), TimeElapsedColumn(),
+        console=console, transient=True, disable=not fancy,
+    )
+    task_id = progress.add_task("Probing", total=plan.total)
+    next_mark = [10]
+
+    def on_result(result):
+        results.append(result)
+        progress.update(task_id, completed=len(results))
+        if not fancy:
+            percent = len(results) * 100 // plan.total
+            if percent >= next_mark[0]:
+                console.print(f"progress: {len(results)}/{plan.total} ({percent}%)")
+                next_mark[0] = percent // 10 * 10 + 10
+
+    try:
+        with progress:
+            asyncio.run(netscan.run_scan(
+                plan, concurrency=args.concurrency, timeout_ms=args.timeout_ms,
+                banner=args.banner, on_result=on_result))
+    except KeyboardInterrupt:
+        interrupted = True
+        console.print(markup("\nInterrupted; showing probes that finished.", "yellow"))
+
+    render_netscan_table(results, args.all, args.banner)
+    print_netscan_summary(results, plan.total, started, interrupted)
+    return 130 if interrupted else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Port Scanner")
     parser.add_argument(
@@ -256,12 +379,30 @@ def main():
         "--no-color", action="store_true", help="Plain output without colours or styles"
     )
 
+    subparsers = parser.add_subparsers(dest="command")
+    net = subparsers.add_parser("netscan", help="Scan other hosts for open TCP ports")
+    net.add_argument("targets", help="IPs, CIDRs or hostnames, comma or space separated")
+    net.add_argument("--ports", default="top100",
+                     help="e.g. 22,80,8000-8100 or a preset name (default: top100)")
+    net.add_argument("--concurrency", type=int, default=netscan.DEFAULT_CONCURRENCY,
+                     help=f"probes in flight at once (default {netscan.DEFAULT_CONCURRENCY})")
+    net.add_argument("--timeout-ms", type=int, default=netscan.DEFAULT_TIMEOUT_MS,
+                     help=f"per-probe timeout (default {netscan.DEFAULT_TIMEOUT_MS})")
+    net.add_argument("--banner", action="store_true", help="read a banner from open ports")
+    net.add_argument("--all", action="store_true", help="show closed/filtered probes too")
+    # also accepted after the subcommand; own dest so it cannot reset the top-level flag
+    net.add_argument("--no-color", dest="netscan_no_color", action="store_true",
+                     help="Plain output without colours or styles")
+
     args = parser.parse_args()
 
-    if args.no_color:
+    if args.no_color or getattr(args, "netscan_no_color", False):
         configure_output(color=False)
 
-    if args.watch:
+    if args.command == "netscan":
+        sys.exit(run_netscan(args))
+
+    elif args.watch:
         start_monitor(interval=args.interval, console=console)
 
     elif args.compare:
