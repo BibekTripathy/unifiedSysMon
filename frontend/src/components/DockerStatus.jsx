@@ -33,7 +33,9 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
     };
   }, [pollingInterval]);
 
-  const handleAction = async (id, action) => {
+  const handleAction = async (id, action, name) => {
+    // Removing is permanent, so name the container before going ahead.
+    if (action === 'remove' && !window.confirm(`Remove container "${name || id}"? This cannot be undone.`)) return;
     try {
       await dockerAPI.controlContainer(id, action);
       fetchContainers();
@@ -150,7 +152,7 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
                   </button>
                   <ActionBtn
                     label="Remove"
-                    onClick={() => handleAction(c.id, 'remove')}
+                    onClick={() => handleAction(c.id, 'remove', c.name)}
                     className="ml-auto text-red-400 border-red-500/20 hover:bg-red-500 hover:text-white"
                   />
                 </div>
