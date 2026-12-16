@@ -1,5 +1,11 @@
 import docker
 
+from utils.logger import logger
+
+
+class DockerUnavailable(Exception):
+    """Docker is not installed, not running, or not reachable."""
+
 class DockerService:
     def __init__(self):
         self.client = None
@@ -28,58 +34,53 @@ class DockerService:
             self.client.ping()  # Verify connection
             return self.client
         except Exception as e:
-            print(f"Docker connection error: {e}")
+            logger.warning("Docker connection error: %s", e)
             self.client = None
             return None
 
-    def list_containers(self, all=True):
+    def _require_client(self):
         client = self.get_client()
-        if not client:
-            return []
-        
-        containers = client.containers.list(all=all)
-        return [
-            {
-                "id": c.short_id,
-                "name": c.name,
-                "status": c.status,
-                "image": c.image.tags[0] if c.image.tags else "unknown",
-                "state": c.attrs.get('State', {})
-            } for c in containers
-        ]
+        if client is None:
+            raise DockerUnavailable()
+        return client
+
+    def list_containers(self):
+        """One API call; items are built from the sparse `attrs` only."""
+        client = self._require_client()
+        items = []
+        for c in client.containers.list(all=True, sparse=True):
+            attrs = c.attrs
+            names = attrs.get("Names") or []
+            state = attrs.get("State", "")
+            items.append({
+                "id": attrs["Id"][:12],
+                "name": names[0].lstrip("/") if names else "",
+                "status": state,
+                "image": attrs.get("Image", ""),
+                "state": {"Running": state == "running", "Status": state},
+            })
+        return items
 
     def manage_container(self, container_id, action):
-        client = self.get_client()
-        if not client:
-            return False, "Docker client not available"
-        
-        try:
-            container = client.containers.get(container_id)
-            if action == "start":
-                container.start()
-            elif action == "stop":
-                container.stop()
-            elif action == "restart":
-                container.restart()
-            elif action == "remove":
-                container.remove(force=True)
-            else:
-                return False, f"Invalid action: {action}"
-            return True, f"Container {action}ed successfully"
-        except Exception as e:
-            return False, str(e)
+        """Run `action` (start/stop/restart/remove); Docker errors propagate."""
+        client = self._require_client()
+        container = client.containers.get(container_id)
+        if action == "start":
+            container.start()
+        elif action == "stop":
+            container.stop()
+        elif action == "restart":
+            container.restart()
+        elif action == "remove":
+            container.remove(force=True)
+        else:
+            raise ValueError(f"Invalid action: {action}")
+        return f"Container {action}ed successfully"
 
     def get_container_logs(self, container_id, tail=100):
-        client = self.get_client()
-        if not client:
-            return None
-        
-        try:
-            container = client.containers.get(container_id)
-            logs = container.logs(tail=tail).decode('utf-8')
-            return logs
-        except Exception as e:
-            return f"Error fetching logs: {str(e)}"
+        client = self._require_client()
+        container = client.containers.get(container_id)
+        return container.logs(tail=tail).decode("utf-8", errors="replace")
 
     def close(self):
         """Close the Docker client connection pool."""
