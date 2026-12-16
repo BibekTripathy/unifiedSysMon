@@ -5,12 +5,13 @@ import os
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from typing import Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 import jwt
 import psutil
 import docker.errors
 import threading
+from contextlib import asynccontextmanager
 
 # Internal imports
 from modules.scanner import scan_listening_ports
@@ -20,6 +21,8 @@ from modules.system_utils import get_cpu_info, get_memory_info, get_disk_info, g
 from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter
+from modules import netscan
+from modules.netscan_jobs import job_manager, TooManyJobs
 from utils.logger import logger
 import models
 import auth
@@ -31,7 +34,15 @@ import uvicorn
 # Create the database tables if they don't exist
 models.Base.metadata.create_all(bind=engine)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    # Stop running network scans and their background thread on shutdown.
+    job_manager.shutdown()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Unified Monitor API",
     description="API for monitoring ports and system stats",
     version=settings.APP_VERSION,
@@ -249,6 +260,7 @@ def reset_runtime_state() -> None:
     login_limiter.clear()
     process_service.reset_priming()
     docker_service.reset()
+    job_manager.reset()
 
 
 @app.post("/api/login")
@@ -364,6 +376,66 @@ def get_docker_logs(
     logs = docker_service.get_container_logs(container_id, tail=tail)
     return {"status": "success", "logs": logs}
 
+
+# --- NETWORK SCAN ---
+
+class NetscanRequest(BaseModel):
+    targets: str
+    ports: str = "top100"
+    concurrency: int = Field(netscan.DEFAULT_CONCURRENCY,
+                             ge=netscan.MIN_CONCURRENCY, le=netscan.MAX_CONCURRENCY)
+    timeout_ms: int = Field(netscan.DEFAULT_TIMEOUT_MS,
+                            ge=netscan.MIN_TIMEOUT_MS, le=netscan.MAX_TIMEOUT_MS)
+    banner: bool = False
+
+
+# These handlers are plain `def`, so FastAPI runs them in a worker thread: the blocking
+# DNS lookup while planning cannot stall the event loop.
+@app.post("/api/netscan", status_code=202)
+def start_netscan(req: NetscanRequest, current_user=Depends(get_current_user)):
+    # Read per request so the setting can change without a restart.
+    allow_public = settings.env("NETSCAN_ALLOW_PUBLIC") == "1"
+    try:
+        plan = netscan.build_plan(req.targets, req.ports,
+                                  resolver=job_manager.resolver, allow_public=allow_public)
+    except netscan.TargetNotAllowed as exc:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{exc}. Only private, loopback and carrier-grade NAT addresses are "
+                   "scanned; set UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1 to allow public "
+                   "addresses (link-local ones are never scanned).",
+        )
+    except netscan.NetscanError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        data = job_manager.start(current_user.id, plan, req.targets, req.ports,
+                                 req.concurrency, req.timeout_ms, req.banner)
+    except TooManyJobs:
+        raise HTTPException(status_code=429, detail="Too many scans are running. "
+                                                    "Cancel one or wait for it to finish.")
+    return {"status": "success", "data": data}
+
+
+@app.get("/api/netscan")
+def list_netscans(current_user=Depends(get_current_user)):
+    return {"status": "success", "data": job_manager.list(current_user.id)}
+
+
+@app.get("/api/netscan/{job_id}")
+def get_netscan(job_id: str, include: str | None = None,
+                current_user=Depends(get_current_user)):
+    data = job_manager.get(current_user.id, job_id, include_all=(include == "all"))
+    if data is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return {"status": "success", "data": data}
+
+
+@app.delete("/api/netscan/{job_id}")
+def cancel_netscan(job_id: str, current_user=Depends(get_current_user)):
+    data = job_manager.cancel(current_user.id, job_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return {"status": "success", "data": data}
 
 
 # --- FRONTEND (STATIC FILES) ---
