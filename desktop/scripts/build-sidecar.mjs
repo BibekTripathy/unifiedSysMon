@@ -45,7 +45,7 @@ const args = [
   '--specpath', buildRoot,
   // The backend serves the built UI too, so the headless binary works on its own.
   '--add-data', `${join(repo, 'frontend', 'dist')}${sep}frontend/dist`,
-  '--add-data', `${join(repo, 'backend', 'config', 'criticalPorts.yaml')}${sep}backend/config`,
+  '--add-data', `${join(repo, 'backend', 'config')}${sep}backend/config`,
   // Imported by name through uvicorn/sqlalchemy, so PyInstaller cannot see them.
   '--hidden-import', 'uvicorn.logging',
   '--hidden-import', 'uvicorn.loops.auto',
