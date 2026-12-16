@@ -228,6 +228,7 @@ unifiedsysmon.db
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/tests/
+!backend/tests/
 !desktop/package.json
 !desktop/package-lock.json
 !desktop/src-tauri/tauri.conf.json
