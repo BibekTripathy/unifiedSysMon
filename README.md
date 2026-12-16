@@ -87,8 +87,8 @@ no network):
 
 | Mode | Concurrency 1 | 50 | 200 | 500 |
 | --- | ---: | ---: | ---: | ---: |
-| Loopback, probes/s | 10,845 | 13,640 | 11,336 | 10,665 |
-| Simulated 20 ms, probes/s | 49 | 1,973 | 5,870 | 9,131 |
+| Loopback, probes/s | 10,925 | 13,625 | 9,611 | 9,766 |
+| Simulated 20 ms, probes/s | 49 | 2,298 | 8,605 | 16,930 |
 
 Concurrency barely matters on loopback, where connecting is instant, and matters a lot
 when each probe waits. Reproduce with `python scripts/bench_netscan.py`.

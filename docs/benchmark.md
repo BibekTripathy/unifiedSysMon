@@ -44,21 +44,23 @@ A cloud container, not dedicated hardware, so expect noise.
 ## Measured results
 
 One run of `python scripts/bench_netscan.py` on that machine (best of 3 repetitions per
-row, timeout 800 ms, simulated latency 20 ms):
+row, timeout 800 ms, simulated latency 20 ms). These numbers were measured after
+`run_scan` switched to a fixed pool of `concurrency` workers, so memory and task count
+no longer grow with the number of probes.
 
 | mode | concurrency | probes | open | seconds | probes/s | speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| loopback | 1 | 2005 | 5 | 0.185 | 10,845 | 1.0x |
-| loopback | 50 | 2005 | 5 | 0.147 | 13,640 | 1.3x |
-| loopback | 200 | 2005 | 5 | 0.177 | 11,336 | 1.0x |
-| loopback | 500 | 2005 | 5 | 0.188 | 10,665 | 1.0x |
-| simulated (20 ms) | 1 | 100 | 5 | 2.048 | 49 | 1.0x |
-| simulated (20 ms) | 50 | 2000 | 100 | 1.014 | 1,973 | 40.4x |
-| simulated (20 ms) | 200 | 2000 | 100 | 0.341 | 5,870 | 120.2x |
-| simulated (20 ms) | 500 | 2000 | 100 | 0.219 | 9,131 | 187.0x |
+| loopback | 1 | 2005 | 5 | 0.184 | 10,925 | 1.0x |
+| loopback | 50 | 2005 | 5 | 0.147 | 13,625 | 1.2x |
+| loopback | 200 | 2005 | 5 | 0.209 | 9,611 | 0.9x |
+| loopback | 500 | 2005 | 5 | 0.205 | 9,766 | 0.9x |
+| simulated (20 ms) | 1 | 100 | 5 | 2.039 | 49 | 1.0x |
+| simulated (20 ms) | 50 | 2000 | 100 | 0.870 | 2,298 | 46.9x |
+| simulated (20 ms) | 200 | 2000 | 100 | 0.232 | 8,605 | 175.5x |
+| simulated (20 ms) | 500 | 2000 | 100 | 0.118 | 16,930 | 345.2x |
 
 Only this one run was done. No run against any address other than loopback was made.
-The loopback rows differ by less than the run-to-run noise, so do not read 1.3x as a
+The loopback rows differ by less than the run-to-run noise, so do not read 1.2x as a
 real gain.
 
 ## Interpretation
@@ -70,7 +72,7 @@ real gain.
 - **Latency is where concurrency pays.** With a 20 ms wait per probe, concurrency 1
   manages about 1 / 0.02 = 50 probes per second (measured 49). With N probes in flight
   the ceiling is about N / 0.02, until the event loop's own cost takes over. That is
-  why 50 gives about 40x, 200 about 120x and 500 about 187x rather than 500x: at high
+  why 50 gives about 47x, 200 about 176x and 500 about 345x rather than 500x: at high
   concurrency the loop, not the wait, becomes the limit. The simulated numbers
   illustrate the effect; they are not a prediction for any real network.
 - **Global connection limit.** Every running job shares one limit of 512 probes in
