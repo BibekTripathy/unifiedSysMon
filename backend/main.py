@@ -23,7 +23,7 @@ from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter
 from modules import netscan
 from modules.netscan_jobs import job_manager, TooManyJobs
-from utils.logger import logger
+from utils.logger import logger, uvicorn_log_config
 import models
 import auth
 import settings
@@ -473,4 +473,4 @@ if os.path.exists(frontend_dist):
 if __name__ == "__main__":
     # Development entrypoint. The packaged binary and the desktop sidecar go through
     # server.py instead, which parses CLI flags before this module is imported.
-    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN)
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN, log_config=uvicorn_log_config())

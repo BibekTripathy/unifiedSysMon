@@ -1,10 +1,30 @@
+import copy
 import logging
 from logging.handlers import RotatingFileHandler
 import sys
 
+import uvicorn.config
+
 import settings
 
 LOG_FILE = settings.LOG_DIR / "unifiedsysmon.log"
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def uvicorn_log_config() -> dict:
+    """Uvicorn's default log config with a timestamp in front of every line.
+
+    Uvicorn's own lines carry no time, which makes the console hard to read
+    after the fact. Returns a new dict on every call; uvicorn's is left alone.
+    """
+    config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    config["formatters"]["default"]["fmt"] = "%(asctime)s %(levelprefix)s %(message)s"
+    config["formatters"]["access"]["fmt"] = (
+        '%(asctime)s %(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s'
+    )
+    for name in ("default", "access"):
+        config["formatters"][name]["datefmt"] = TIMESTAMP_FORMAT
+    return config
 
 
 def setup_logger():
@@ -15,7 +35,9 @@ def setup_logger():
         logger.handlers.clear()
 
     console_handler = logging.StreamHandler(sys.stdout)
-    console_format = logging.Formatter("%(levelname)s: %(message)s")
+    console_format = logging.Formatter(
+        "%(asctime)s %(levelname)s: %(message)s", datefmt=TIMESTAMP_FORMAT
+    )
     console_handler.setFormatter(console_format)
     console_handler.setLevel(logging.WARNING)
 
@@ -27,7 +49,7 @@ def setup_logger():
     )
     file_format = logging.Formatter(
         "%(asctime)s | %(name)s | %(levelname)s | %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
+        datefmt=TIMESTAMP_FORMAT,
     )
     file_handler.setFormatter(file_format)
     file_handler.setLevel(logging.DEBUG)

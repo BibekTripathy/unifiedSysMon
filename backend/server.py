@@ -103,6 +103,7 @@ def main(argv=None) -> int:
     import uvicorn  # noqa: E402
 
     from main import app  # noqa: E402
+    from utils.logger import uvicorn_log_config  # noqa: E402
 
     host = settings.HOST
     display_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
@@ -116,7 +117,7 @@ def main(argv=None) -> int:
     if args.open:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
 
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    uvicorn.run(app, host=host, port=port, log_level="info", log_config=uvicorn_log_config())
     return 0
 
 
