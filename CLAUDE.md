@@ -4,8 +4,8 @@ These rules apply to every session and every agent working in this repository.
 
 ## Decisions
 
-- **Branch:** commit to the branch this session was given and open one pull request into
-  `dev`, updated after each milestone. Do not push to `dev` or `main`; Bibek merges.
+- **Branch:** cut a branch from `origin/dev` for each piece of work and open a pull
+  request into `dev`.
 - **Dependency pins:** there is no lock file, so pin each backend package to the latest
   version that passes M0 on Python 3.11.
 - **Network-scan jobs:** each user sees and cancels only their own jobs; another user's job
@@ -29,10 +29,13 @@ These rules apply to every session and every agent working in this repository.
 
 ### 1.1 Branches and releases
 
-- Work on this session's branch, cut from `origin/dev`. Every agent worktree checks
+- Work on a branch cut from `origin/dev`. Every agent worktree checks
   `git merge-base --is-ancestor origin/dev HEAD` before its first commit.
-- Never push to `main` or `dev`, never create a tag, never force-push, never change
-  `APP_VERSION`. A `v*` tag starts the release workflow; releases are Bibek's decision.
+- Push to `dev` only when Bibek asks, and only as a fast-forward to a pull request branch
+  whose CI is green: `git push origin HEAD:dev`. Never force-push. Never use GitHub's
+  merge button or merge API: they create commits that are not Bibek's.
+- Never push to `main`, create a tag or change a version number unless Bibek asks for a
+  release. A `v*` tag starts the release workflow.
 
 ### 1.2 Authorship (verbatim)
 
