@@ -86,3 +86,37 @@ real gain.
   port costs much more than on Linux and short timeouts can report closed ports as
   `filtered`. Use a timeout of about 3000 ms or more if you need the distinction.
   These numbers were measured on Linux only; none were measured on Windows.
+
+## Home network
+
+One run of `python scripts/bench_netscan.py --target <server's Tailscale address> --no-simulated`
+on 2026-12-17, from Bibek's laptop to his home server (ArchLenovoServer), using its
+Tailscale address. Best of 3 repetitions per row, ports `1-2000`, timeout 800 ms.
+
+| | |
+| --- | --- |
+| Scanner | Lenovo LOQ laptop (ArchLOQ): AMD Ryzen 7 7435HS, 16 threads, 24 GB RAM |
+| OS | Arch Linux, kernel 7.3.8-zen1-1-zen |
+| Wi-Fi | Realtek RTL8852BE, 5 GHz (5180 MHz), 80 MHz, 866.7 Mbit/s link rate, signal -45 dBm |
+| File descriptor limit | `ulimit -n` 524288 |
+| Python | 3.14 venv (3.11 is not installed on this laptop) |
+| Target | ArchLenovoServer, also on Wi-Fi, reached at its Tailscale address |
+| Path | Tailscale direct (not relayed), but through the server's public endpoint. The laptop was on `10.222.218.0/24`, so the probes did not take a local LAN path |
+| Round trip | `ping` 65 / 74 / 87 ms (min / avg / max, 10 packets); `tailscale ping` 87 ms |
+
+| mode | concurrency | probes | open | seconds | probes/s | speedup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| real | 1 | 2000 | 4 | 114.053 | 18 | 1.0x |
+| real | 50 | 2000 | 4 | 2.757 | 726 | 41.4x |
+| real | 200 | 2000 | 4 | 0.773 | 2,588 | 147.6x |
+| real | 500 | 2000 | 4 | 0.327 | 6,121 | 349.0x |
+
+- At concurrency 1, each probe takes about 57 ms (114 s / 2000 probes), which is close to the
+  round trip. Every closed port costs one round trip to get its reset, so the scan is
+  limited by waiting, as the simulated rows above predicted.
+- The speedups (41x, 148x, 349x) follow the same shape as the simulated 20 ms run
+  (47x, 176x, 345x): concurrency pays off on a real link with latency, and the gain
+  flattens at high concurrency.
+- Because this run crossed the internet through Tailscale, it is a slower link than a
+  true same-LAN scan. On one Wi-Fi network, the round trip and the concurrency 1 time
+  should both be much lower. Only this one run was made.
