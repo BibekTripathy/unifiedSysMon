@@ -155,3 +155,40 @@ Python 3.11. Install `backend/requirements.txt` and `backend/requirements-dev.tx
 | Frontend unit tests | `cd frontend && npm test` |
 | Frontend lint | `cd frontend && npm run lint` |
 | Frontend build | `cd frontend && npm run build` |
+
+## Releasing
+
+Only when Bibek asks for a release. Every commit and tag uses the 1.2 identity; X.Y.Z is
+the new version.
+
+1. **Bump.** On a branch from `origin/dev`, change the version in `backend/settings.py`
+   (`APP_VERSION`), `desktop/src-tauri/Cargo.toml`, `desktop/src-tauri/tauri.conf.json`
+   and the `unifiedsysmon-desktop` entry in `desktop/src-tauri/Cargo.lock`. Leave
+   historical mentions ("2.2.1 and before") alone. Write
+   `docs/release-notes/vX.Y.Z.md` from `git log` since the last release. Pull request,
+   green CI, then `git push origin HEAD:dev`.
+2. **main.** Check `git merge-base --is-ancestor origin/main origin/dev`, run the 1.2 and
+   1.4 checks with `origin/main..origin/dev`, then `git push origin origin/dev:main`
+   (never force). Wait for the docker-publish run on `main` to pass; it also moves
+   `:latest`.
+3. **Tag.**
+
+   ```bash
+   ID=$(git log -1 --author=BibekTripathy --format='%ae')
+   git -c user.name=BibekTripathy -c user.email="$ID" -c tag.gpgsign=false \
+     tag -a vX.Y.Z -m "unifiedSysMon X.Y.Z" origin/main
+   git push origin vX.Y.Z
+   ```
+
+4. **Check the release.** Wait for `release.yml` and the tag's docker-publish run. The
+   upload step does not fail on a missing file, so check the release has the `.deb`,
+   `.rpm`, `.AppImage`, `.msi`, `-setup.exe`, `unifiedSysMon-linux` and
+   `unifiedSysMon-windows.exe`, and that `ghcr.io/bibektripathy/unifiedsysmon:X.Y.Z` and
+   `:latest` exist. Then `gh release edit vX.Y.Z --notes-file docs/release-notes/vX.Y.Z.md`.
+   If a job fails, stop and report; never delete or move a tag.
+5. **AUR.** `gh release download vX.Y.Z --pattern '*_amd64.deb'`, `sha256sum` it (it
+   should match the asset's digest in `gh release view --json assets`). In
+   `packaging/aur/PKGBUILD` set `pkgver`, `pkgrel=1` and `sha256sums`, then
+   `makepkg --printsrcinfo > .SRCINFO`. Pull request, green CI, fast-forward `dev`.
+   Copy both files to `~/unifiedsysmon-bin` (the AUR clone) and commit there; Bibek
+   pushes to the AUR.
