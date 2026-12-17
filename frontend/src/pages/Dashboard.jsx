@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { RefreshCw, Sun, Moon, ShieldAlert, Monitor, ArrowUpDown, ArrowUp, ArrowDown, LogOut, ArrowLeft } from 'lucide-react';
+import { RefreshCw, Sun, Moon, ShieldAlert, Monitor, ArrowUpDown, ArrowUp, ArrowDown, ArrowLeft } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
-import { clearToken } from '../services/connections';
 import { scanAPI, AuthError } from '../services/api';
 import { describeScope, scopeRank } from '../services/scope';
 
@@ -152,7 +151,7 @@ function Dashboard() {
                 id="autoRefresh"
                 value={refreshInterval}
                 onChange={(e) => setRefreshInterval(Number(e.target.value))}
-                className="bg-transparent border-none focus:outline-none focus:ring-0 cursor-pointer"
+                className="border-none focus:outline-none focus:ring-0 cursor-pointer bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 dark:[color-scheme:dark]"
               >
                 <option value={0}>Off</option>
                 <option value={5}>Every 5s</option>
@@ -167,16 +166,6 @@ function Dashboard() {
               title="Toggle Light/Dark Mode"
             >
               {darkMode ? <Sun size={20} /> : <Moon size={20} />}
-            </button>
-            <button 
-              onClick={() => {
-                clearToken(active.id);
-                navigate('/login');
-              }}
-              className="p-2 rounded-full bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 shadow-sm hover:bg-slate-50 dark:hover:bg-slate-600 transition-colors text-slate-500 dark:text-slate-400"
-              title="Logout"
-            >
-              <LogOut size={20} />
             </button>
             <button 
               onClick={fetchScanData}

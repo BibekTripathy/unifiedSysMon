@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import SystemMetrics from '../components/SystemMetrics';
 import ProcessList from '../components/ProcessList';
 import DockerStatus from '../components/DockerStatus';
+import SplitPane from '../components/SplitPane';
 import { ArrowLeft } from 'lucide-react';
 import '../index.css';
 import { useTheme } from '../hooks/useTheme'; // ensure styles are applied if needed
@@ -46,7 +47,7 @@ function Stats() {
             <select
               value={pollingInterval === null ? 'paused' : pollingInterval.toString()}
               onChange={(e) => setPollingInterval(e.target.value === 'paused' ? null : parseInt(e.target.value))}
-              className="text-sm bg-transparent outline-none cursor-pointer text-slate-700 dark:text-slate-200 font-medium"
+              className="text-sm outline-none cursor-pointer font-medium bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 dark:[color-scheme:dark]"
             >
               <option value="1000">1s</option>
               <option value="3000">3s</option>
@@ -103,14 +104,11 @@ function Stats() {
       {/* Content */}
       <main key={signature}>
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1">
-              <SystemMetrics pollingInterval={pollingInterval} />
-            </div>
-            <div className="lg:col-span-2">
-              <ProcessList compact pollingInterval={pollingInterval} />
-            </div>
-          </div>
+          <SplitPane
+            defaultLeftWidth={33}
+            left={<SystemMetrics pollingInterval={pollingInterval} />}
+            right={<ProcessList compact pollingInterval={pollingInterval} />}
+          />
         )}
         {activeTab === 'processes' && <ProcessList pollingInterval={pollingInterval} />}
         {activeTab === 'docker' && <DockerStatus pollingInterval={pollingInterval} />}

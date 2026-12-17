@@ -55,10 +55,11 @@ function Home() {
               clearToken(active.id);
               navigate('/login');
             }}
-            className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
             title="Logout"
           >
-            <LogOut size={20} className="text-slate-500 dark:text-slate-400" />
+            <LogOut size={16} />
+            Logout
           </button>
         </div>
       </header>

@@ -70,7 +70,7 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
     : `rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 p-6 flex flex-col relative transition-all ${isMinimized ? 'h-fit' : 'h-full'}`;
 
   return (
-    <div className={containerClass} style={!isMaximized && !isMinimized ? { resize: 'both', overflow: 'hidden', minHeight: '200px' } : undefined}>
+    <div className={containerClass} style={!isMaximized && !isMinimized ? { resize: 'vertical', overflow: 'hidden', minHeight: '200px' } : undefined}>
       {/* Window Controls */}
       <div className="absolute top-4 right-4 flex gap-1 z-50">
         <button onClick={() => { setIsMinimized(!isMinimized); setIsMaximized(false); }} className="p-1 hover:bg-slate-500/20 rounded text-slate-600 dark:text-slate-400 transition-colors hover:text-slate-800 dark:text-slate-200" title={isMinimized ? "Restore" : "Minimize"}>
@@ -128,7 +128,7 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
                     className={`text-xs px-2 py-0.5 rounded font-medium ${
                       running
                         ? 'bg-emerald-500/15 text-emerald-400'
-                        : 'bg-slate-700/50 text-slate-400'
+                        : 'bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600'
                     }`}
                   >
                     {c.status}

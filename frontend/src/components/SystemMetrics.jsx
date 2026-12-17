@@ -125,6 +125,8 @@ function LineChart({ history, isMaximized, showCores }) {
 
 /* ── SVG Gauge Chart (Radar-style) ────────────────────────────────────────────── */
 function GaugeChart({ metrics, isMaximized }) {
+  // Network has no percentage, so it gets no ring (only a legend entry).
+  const ringMetrics = metrics.filter((m) => m.meter !== false);
   const sizeClass = isMaximized ? "w-80 h-80 sm:w-96 sm:h-96" : "w-48 h-48";
   
   return (
@@ -141,7 +143,7 @@ function GaugeChart({ metrics, isMaximized }) {
 
         {/* Concentric Data Rings */}
         <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full -rotate-90">
-          {metrics.map((m, i) => {
+          {ringMetrics.map((m, i) => {
             const r = 40 - i * 12; // Radius decreases for each metric: 40, 28, 16
             const c = 2 * Math.PI * r;
             const val = Math.min(m.value ?? 0, 100);
@@ -168,12 +170,12 @@ function GaugeChart({ metrics, isMaximized }) {
       </div>
       
       {/* Legend */}
-      <div className="flex gap-4 mt-6 text-xs drop-shadow-md">
+      <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 mt-6 text-xs drop-shadow-md">
          {metrics.map((m) => (
            <div key={m.label} className="flex items-center gap-1">
              <span className="w-2 h-2 rounded-full shadow-[0_0_5px_currentColor]" style={{ backgroundColor: m.color, color: m.color }} />
              <span className="text-slate-600 dark:text-slate-400">{m.label}: </span>
-             <span className="font-bold text-slate-800 dark:text-slate-200">{(m.value ?? 0).toFixed(0)}%</span>
+             <span className="font-bold text-slate-800 dark:text-slate-200">{m.meter === false ? m.display : `${(m.value ?? 0).toFixed(0)}%`}</span>
            </div>
          ))}
       </div>
@@ -190,31 +192,24 @@ function BarChart({ metrics, isMaximized, showCores, coreUsage }) {
           <div className={`flex justify-between items-end mb-2 ${isMaximized ? 'mb-4' : ''}`}>
             <div>
               <span className={`text-sm font-bold uppercase tracking-wider ${!m.color ? 'text-slate-800 dark:text-slate-200' : ''}`} style={{ color: m.color }}>{m.label}</span>
-              {m.label === 'Network' && (
-                <span
-                  className="ml-1 text-xs font-medium cursor-help" 
-                  title="Network % = (bytes sent+recv per second) / 1Gbps × 100"
-                  className="text-slate-500 dark:text-slate-400"
-                >
-                  ⓘ
-                </span>
-              )}
               {m.sub && <span className="text-xs ml-2 opacity-80 text-slate-500 dark:text-slate-400">{m.sub}</span>}
             </div>
             <span className={`tabular-nums transition-all ${isMaximized ? 'text-2xl font-medium' : 'text-lg font-bold'} text-slate-800 dark:text-slate-200`}>
-              {(m.value ?? 0).toFixed(1)}%
+              {m.meter === false ? m.display : `${(m.value ?? 0).toFixed(1)}%`}
             </span>
           </div>
-          <div className={`${isMaximized ? 'h-6' : 'h-2.5'} transition-all duration-300 w-full rounded-full overflow-hidden shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)] border bg-slate-100 dark:bg-slate-700 border-slate-200 dark:border-slate-600`}>
-            <div
-              className="h-full rounded-full transition-all duration-700 ease-out"
-              style={{ 
-                width: `${Math.min(m.value ?? 0, 100)}%`, 
-                backgroundColor: m.color || 'var(--accent-neon)',
-                boxShadow: `0 0 10px color-mix(in srgb, ${m.color || 'var(--accent-neon)'} 50%, transparent)`
-              }}
-            />
-          </div>
+          {m.meter !== false && (
+            <div className={`${isMaximized ? 'h-6' : 'h-2.5'} transition-all duration-300 w-full rounded-full overflow-hidden shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)] border bg-slate-100 dark:bg-slate-700 border-slate-200 dark:border-slate-600`}>
+              <div
+                className="h-full rounded-full transition-all duration-700 ease-out"
+                style={{ 
+                  width: `${Math.min(m.value ?? 0, 100)}%`, 
+                  backgroundColor: m.color || 'var(--accent-neon)',
+                  boxShadow: `0 0 10px color-mix(in srgb, ${m.color || 'var(--accent-neon)'} 50%, transparent)`
+                }}
+              />
+            </div>
+          )}
 
           {showCores && m.label === 'CPU' && Array.isArray(coreUsage) && (
             <div className="mt-3 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
@@ -316,9 +311,6 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
   };
 
   const networkRateBps = calculateNetworkRate();
-  // There is no meaningful ceiling for throughput, so the bar is scaled against a
-  // gigabit link purely to give the tile something to fill.
-  const networkPercent = Math.min(100, (networkRateBps / 125_000_000) * 100);
 
   const metrics = [
     {
@@ -343,8 +335,9 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
     },
     {
       label: 'Network',
-      value: networkPercent,
-      sub: `${formatBytes(networkRateBps)}/s`,
+      // Throughput has no natural ceiling, so Network shows its rate instead of a meter.
+      meter: false,
+      display: `${formatBytes(networkRateBps)}/s`,
       color: 'var(--chart-network)',
       gradient: 'from-fuchsia-400 to-pink-500',
     },
@@ -355,7 +348,7 @@ export default function SystemMetrics({ pollingInterval = 3000 }) {
     : `rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 p-6 flex flex-col relative transition-all ${isMinimized ? 'h-fit' : 'min-h-[320px]'}`;
 
   return (
-    <div className={containerClass} style={!isMaximized && !isMinimized ? { resize: 'both', overflow: 'hidden', minHeight: '320px' } : undefined}>
+    <div className={containerClass} style={!isMaximized && !isMinimized ? { resize: 'vertical', overflow: 'hidden', minHeight: '320px' } : undefined}>
       {/* Window Controls */}
       <div className="absolute top-4 right-4 flex gap-1 z-50">
         <button onClick={() => { setIsMinimized(!isMinimized); setIsMaximized(false); }} className="p-1 hover:bg-slate-500/20 rounded text-slate-600 dark:text-slate-400 transition-colors hover:text-slate-800 dark:text-slate-200" title={isMinimized ? "Restore" : "Minimize"}>
