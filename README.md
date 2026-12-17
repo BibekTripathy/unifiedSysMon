@@ -34,6 +34,8 @@ header, so one window covers your laptop and your boxes.
 
 ## 🔎 Network scan
 
+> **Experimental:** the network scanner is for experimental purposes only. Please use it only on your own networks.
+
 Find open TCP ports on other machines. It is a connect scan: for every host and port it
 tries to open a connection, so it needs no special privileges.
 
@@ -69,8 +71,6 @@ probes) and `--no-color`.
 - A hostname is resolved once and every address it returns is checked and scanned.
 - On Windows a refused connection is retried for about 2 seconds, so short timeouts can
   show closed ports as "filtered".
-
-> Only scan networks and machines you own or have permission to scan.
 
 **API** (all need a login; a job id belonging to someone else answers 404):
 

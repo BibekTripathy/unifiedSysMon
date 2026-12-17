@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowDown, ArrowUp, Loader2, Play, Square } from 'lucide-react';
+import { ArrowLeft, ArrowDown, ArrowUp, Loader2, Play, Square, TriangleAlert } from 'lucide-react';
 import '../index.css';
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
@@ -214,6 +214,17 @@ function NetworkScan() {
         </div>
         <TargetSwitcher />
       </header>
+
+      <div
+        role="note"
+        className="mb-6 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200 p-4 text-sm"
+      >
+        <TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <p>
+          <strong>Experimental:</strong> the network scanner is for experimental purposes only. Please use it
+          only on your own networks.
+        </p>
+      </div>
 
       <form
         onSubmit={start}
