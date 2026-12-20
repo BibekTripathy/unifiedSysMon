@@ -9,7 +9,11 @@ signing key at import time, so configuration has to be in place first.
 
     unifiedsysmon-backend                          # serve on 0.0.0.0:8000, JWT login
     unifiedsysmon-backend --port 8080 --open       # and open a browser at it
-    unifiedsysmon-backend --mode desktop --port 0 --local-token <tok>   # Tauri sidecar
+    UNIFIEDSYSMON_LOCAL_TOKEN=<tok> unifiedsysmon-backend --mode desktop --port 0   # Tauri sidecar
+
+The desktop shell passes the token in the environment because command-line arguments
+are visible to every local user (ps, /proc). `--local-token <tok>` still works as a
+fallback, but the value is then visible in the process list.
 
 With `--port 0` a free port is chosen by the OS and reported on stdout, which is how
 the desktop shell learns where to point the window.
@@ -67,7 +71,7 @@ def parse_args(argv=None):
     parser.add_argument("--host", default=None, help="interface to bind (default: 127.0.0.1 in desktop mode, 0.0.0.0 otherwise)")
     parser.add_argument("--port", type=int, default=None, help="port to bind, or 0 to pick a free one")
     parser.add_argument("--mode", choices=["server", "desktop"], default=None, help="desktop mode trusts --local-token on loopback")
-    parser.add_argument("--local-token", default=None, help="shared secret accepted from loopback clients in desktop mode")
+    parser.add_argument("--local-token", default=None, help="fallback for UNIFIEDSYSMON_LOCAL_TOKEN (visible in the process list; prefer the environment variable)")
     parser.add_argument("--data-dir", default=None, help="where to keep the database, logs and signing key")
     parser.add_argument("--open", action="store_true", help="open the UI in the default browser once the server is up")
     parser.add_argument("--parent-pid", type=int, default=None, help="exit as soon as this process is gone (set by the desktop shell)")

@@ -6,7 +6,9 @@
 //! On startup it:
 //!   1. picks a free loopback port and generates a one-shot token,
 //!   2. spawns the bundled `unifiedsysmon-backend` sidecar bound to that port in
-//!      `desktop` mode, so it trusts the token for loopback requests only,
+//!      `desktop` mode, so it trusts the token for loopback requests only (the token goes
+//!      in the `UNIFIEDSYSMON_LOCAL_TOKEN` environment variable, never on the command line,
+//!      because command lines are visible to every local user),
 //!   3. hands the URL and token to the web UI through the `local_backend` command,
 //!      which is why the desktop app never asks you to log in to your own machine,
 //!   4. shuts the sidecar down again when the window closes.
@@ -178,13 +180,14 @@ fn main() {
                     "127.0.0.1",
                     "--port",
                     &port.to_string(),
-                    "--local-token",
-                    &token,
                     // Killing the sidecar on exit only reaches PyInstaller's bootloader,
                     // so the backend also watches this PID and stops when it is gone.
                     "--parent-pid",
                     &std::process::id().to_string(),
-                ]);
+                ])
+                // The token is passed as an environment variable, not an argument:
+                // arguments show up in `ps` and /proc/<pid>/cmdline for every user.
+                .env("UNIFIEDSYSMON_LOCAL_TOKEN", &token);
 
             let (mut rx, child) = sidecar.spawn()?;
             app.state::<Backend>()
