@@ -3,7 +3,6 @@ import AreaChart from './AreaChart';
 import ChartTypeSwitch from './charts/ChartTypeSwitch';
 import BarsView from './charts/BarsView';
 import DonutsView from './charts/DonutsView';
-import CoreHeatmap from './charts/CoreHeatmap';
 import { formatBytes, formatPercent, formatRate } from './charts/format';
 import { safeStorage } from '../services/storage';
 import { CHART_TYPES, loadChartType, saveChartType } from '../services/chartPrefs';
@@ -100,9 +99,9 @@ export default function SystemMetrics({ samples, latest, error }) {
   const cur = samples[samples.length - 1];
   const host = latest.host;
   const liveCores = Array.isArray(latest.cpu?.per_core) ? latest.cpu.per_core : [];
-  const showWindow = chartType === 'area' || chartType === 'line' || chartType === 'heatmap';
+  const showWindow = chartType === 'area' || chartType === 'line';
   const showHistory = chartType !== 'bars' && chartType !== 'donuts'; // views with time charts
-  const fill = chartType === 'area'; // Line and Heatmap draw plain lines, no shaded area
+  const fill = chartType === 'area'; // Line draws a plain line, no shaded area
   const hasSwap = cur.swap !== null;
   const hasDiskIo = cur.diskRead !== null;
   const disks = Array.isArray(latest.disk) ? latest.disk : latest.disk ? [latest.disk] : [];
@@ -159,19 +158,16 @@ export default function SystemMetrics({ samples, latest, error }) {
       {chartType === 'donuts' && (
         <DonutsView cur={cur} memory={latest.memory} swap={latest.swap} disks={disks} />
       )}
-      {chartType === 'heatmap' && <CoreHeatmap samples={samples} windowMs={windowMs} now={now} />}
 
       {showHistory && (
         <>
-          {chartType !== 'heatmap' && (
-            <ChartPanel
-              title="CPU"
-              legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
-            >
-              <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`}
-                label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
-            </ChartPanel>
-          )}
+          <ChartPanel
+            title="CPU"
+            legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
+          >
+            <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`}
+              label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
+          </ChartPanel>
 
           <ChartPanel
             title="Memory"

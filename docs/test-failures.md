@@ -69,4 +69,4 @@ after the full suite has been rerun.
   round-trip now uses `'donuts'`. Added: a stored `'heatmap'` loads as `'area'`, and `saveChartType`
   ignores `'heatmap'` (writes nothing). The rest (constants, load/save edge cases, `donutDash`) is unchanged.
   The implementation (`heatmap.js`, `deriveCores`, the heatmap chart type) is removed afterwards.
-- **Result:** pending implementation.
+- **Result:** heatmap code removed (`heatmap.js`, `CoreHeatmap.jsx`, `useElementSize.js`, `deriveCores`, the Heatmap button); full frontend suite 8/8 files passed.

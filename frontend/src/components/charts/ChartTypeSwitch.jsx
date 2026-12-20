@@ -1,4 +1,4 @@
-const LABELS = { area: 'Area', line: 'Line', bars: 'Bars', donuts: 'Donuts', heatmap: 'Heatmap' };
+const LABELS = { area: 'Area', line: 'Line', bars: 'Bars', donuts: 'Donuts' };
 
 /** Segmented control that picks how the whole System Metrics card draws its data. */
 export default function ChartTypeSwitch({ types, value, onChange }) {

@@ -3,7 +3,7 @@
  * Storage is passed in (localStorage in the app) so these stay easy to test.
  */
 
-export const CHART_TYPES = ['area', 'line', 'bars', 'donuts', 'heatmap'];
+export const CHART_TYPES = ['area', 'line', 'bars', 'donuts'];
 export const DEFAULT_CHART_TYPE = 'area';
 export const CHART_TYPE_KEY = 'unifiedsysmon.chartType.v1';
 

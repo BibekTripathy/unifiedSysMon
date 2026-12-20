@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { systemAPI, AuthError } from '../services/api';
-import { deriveSample, deriveCores, appendSample, isStale, MAX_AGE_MS } from '../services/metricsHistory';
+import { deriveSample, appendSample, isStale, MAX_AGE_MS } from '../services/metricsHistory';
 
 // History per connection, kept outside React so it survives tab switches and a
 // remount of the Stats page. Key: connection signature. Value: { samples, lastRaw, lastT }.
@@ -43,7 +43,6 @@ export function useMetricsHistory(signature, pollingInterval) {
         const exact = typeof raw.sampled_at === 'number' && typeof history.lastRaw?.sampled_at === 'number';
         const gap = stale && !exact;
         const sample = deriveSample(raw, gap ? null : history.lastRaw, t, history.lastT);
-        sample.cores = deriveCores(raw);
         if (gap) for (const field of RATE_FIELDS) sample[field] = null;
         history.samples = appendSample(history.samples, sample);
         history.lastRaw = raw;
