@@ -9,6 +9,7 @@ import Stats from './pages/Stats';
 import NetworkScan from './pages/NetworkScan';
 import { initConnections } from './services/connections';
 import { useConnections } from './hooks/useConnections';
+import { bootMessage } from './services/firstRun';
 
 /** Only render a monitoring page once we hold a token for the selected machine. */
 function RequireTarget({ children }) {
@@ -25,16 +26,25 @@ function App() {
   // The connection store has to resolve the built-in target first: in the desktop app
   // that means asking the Tauri shell which port its backend came up on.
   const [booted, setBooted] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
     initConnections().finally(() => setBooted(true));
   }, []);
 
+  // While booting, tick once a second so a slow start can explain itself.
+  useEffect(() => {
+    if (booted) return undefined;
+    const startedAt = Date.now();
+    const timer = setInterval(() => setElapsed(Date.now() - startedAt), 1000);
+    return () => clearInterval(timer);
+  }, [booted]);
+
   if (!booted) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#87CEEB] dark:bg-[#040d1a] text-slate-600 dark:text-slate-400">
         <Loader2 size={28} className="animate-spin" />
-        <p className="text-sm">Starting monitor…</p>
+        <p className="text-sm">{bootMessage(elapsed)}</p>
       </div>
     );
   }

@@ -18,6 +18,10 @@ export const runtime = () => {
   return import.meta.env.PROD ? 'web' : 'dev';
 };
 
+// Why the last getLocalBackend() call failed (null after a success).
+let lastLocalBackendError = null;
+export const getLocalBackendError = () => lastLocalBackendError;
+
 /**
  * Ask the Tauri shell where it put the local backend.
  * Returns `{ url, token }`, or null when we are not in the desktop app.
@@ -25,8 +29,11 @@ export const runtime = () => {
 export async function getLocalBackend() {
   if (!isDesktop()) return null;
   try {
-    return await window.__TAURI__.core.invoke('local_backend');
+    const local = await window.__TAURI__.core.invoke('local_backend');
+    lastLocalBackendError = null;
+    return local;
   } catch (err) {
+    lastLocalBackendError = typeof err === 'string' ? err : err?.message || String(err);
     console.error('Could not reach the local backend sidecar:', err);
     return null;
   }

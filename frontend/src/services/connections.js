@@ -16,7 +16,7 @@
  * client can read the same state without prop-drilling.
  */
 
-import { getLocalBackend, runtime } from './runtime';
+import { getLocalBackend, getLocalBackendError, runtime } from './runtime';
 
 const TARGETS_KEY = 'ps.targets.v1';
 const ACTIVE_KEY = 'ps.activeTarget.v1';
@@ -120,6 +120,8 @@ async function resolveLocalTarget() {
       // Handed over by the Tauri shell: no login screen for your own machine.
       token: local?.token || null,
       available: !!local?.url,
+      // Why the built-in backend did not start (shown on the Servers page).
+      error: local ? null : getLocalBackendError(),
     };
   }
 
