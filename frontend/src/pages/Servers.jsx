@@ -28,6 +28,7 @@ function Servers() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState('');
 
   const handleCheck = async () => {
     setChecking(true);
@@ -71,10 +72,13 @@ function Servers() {
   // "Try again" for a built-in backend that did not start: ask the shell once more.
   const handleRetry = async () => {
     setRetrying(true);
+    setRetryError('');
     try {
       await initConnections();
       const local = getTargets().find((t) => t.kind === 'local');
       if (local?.available) handleUse(local);
+    } catch (err) {
+      setRetryError(err.message || 'Could not restart the built-in monitoring service.');
     } finally {
       setRetrying(false);
     }
@@ -138,6 +142,7 @@ function Servers() {
                       <p className="mt-1">
                         Restart the app if this keeps happening. Logs: {DESKTOP_LOG_HINT}
                       </p>
+                      {retryError && <p className="mt-1 font-medium">{retryError}</p>}
                       <button
                         onClick={handleRetry}
                         disabled={retrying}

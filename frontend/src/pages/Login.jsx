@@ -31,6 +31,10 @@ function Login() {
 
   useEffect(() => {
     let cancelled = false;
+    // Forget anything typed for the previous target.
+    setIsRegistering(false);
+    setPassword('');
+    setSetupCode('');
     setRegistrationOpen(null);
     setSetupRequired(false);
     infoAPI
@@ -76,6 +80,8 @@ function Login() {
       if (err.accountCreated) {
         // The account exists but the automatic login failed: let the user log in.
         setIsRegistering(false);
+        setPassword('');
+        setSetupCode('');
         setNotice('Account created. Log in below.');
       } else {
         setError(err.message);
@@ -193,6 +199,8 @@ function Login() {
               type="button"
               onClick={() => {
                 setIsRegistering(!isRegistering);
+                setPassword('');
+                setSetupCode('');
                 setError('');
                 setNotice('');
               }}
