@@ -19,6 +19,11 @@ services:
       # UNIFIEDSYSMON_SECRET_KEY: "change-me"
       UNIFIEDSYSMON_DATA_DIR: /data
       # UNIFIEDSYSMON_PORT: "8000"
+      # First account: the first start prints a setup code in `docker logs system-monitor`.
+      # Enter it in the app to create the admin. Or fix the code / create the admin here:
+      # UNIFIEDSYSMON_SETUP_CODE: "ABCD-2345"
+      # UNIFIEDSYSMON_ADMIN_USERNAME: "admin"
+      # UNIFIEDSYSMON_ADMIN_PASSWORD: "at-least-8-characters"
     volumes:
       # Accounts, signing key and logs. Keep this, or everyone has to register again.
       - monitor-data:/data
