@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import AreaChart from './AreaChart';
 
 const WINDOWS = [
@@ -10,6 +10,7 @@ const WINDOWS = [
 
 function formatBytes(bytes) {
   if (!bytes) return '0 B';
+  if (bytes < 1) return `${bytes.toFixed(1)} B`;
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
   let val = bytes;
@@ -17,11 +18,22 @@ function formatBytes(bytes) {
     val /= 1024;
     i++;
   }
-  return `${val.toFixed(val >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+  // One decimal for small non-whole values (0.5 KB/s), none for big ones.
+  return `${val.toFixed(val >= 10 || Number.isInteger(val) ? 0 : 1)} ${units[i]}`;
 }
 
 function formatRate(bytesPerSecond) {
   return `${formatBytes(bytesPerSecond)}/s`;
+}
+
+/** Current time, refreshed every few seconds so the chart window keeps sliding. */
+function useNow(intervalMs) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
 }
 
 function formatPercent(value) {
@@ -39,7 +51,7 @@ function formatUptime(seconds) {
 /** A titled chart that grows with the card (flex-1) but never gets too small. */
 function ChartPanel({ title, legend, children }) {
   return (
-    <section className="flex flex-col flex-1 min-h-[150px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3">
+    <section className="flex flex-col flex-1 basis-0 min-h-[110px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{title}</h3>
         <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">{legend}</div>
@@ -76,10 +88,11 @@ function StatTile({ label, children }) {
 export default function SystemMetrics({ samples, latest, error }) {
   const [windowMs, setWindowMs] = useState(WINDOWS[1].ms);
   const [showCores, setShowCores] = useState(false);
+  const now = useNow(5000);
 
   if (error && !latest) {
     return (
-      <div className="h-full rounded-xl bg-red-500/10 border border-red-500/20 p-6 text-red-400 text-sm overflow-auto">
+      <div className="h-full rounded-xl bg-red-500/10 border border-red-500/20 p-6 text-red-400 text-sm overflow-auto thin-scroll">
         Failed to load metrics: {error}
       </div>
     );
@@ -94,19 +107,20 @@ export default function SystemMetrics({ samples, latest, error }) {
     );
   }
 
-  const now = samples[samples.length - 1];
+  const cur = samples[samples.length - 1];
   const host = latest.host;
   const cores = Array.isArray(latest.cpu?.per_core) ? latest.cpu.per_core : [];
-  const hasSwap = now.swap !== null;
-  const hasDiskIo = now.diskRead !== null;
-  const temps = now.temps ? Object.entries(now.temps) : [];
+  const hasSwap = cur.swap !== null;
+  const hasDiskIo = cur.diskRead !== null;
+  const disks = Array.isArray(latest.disk) ? latest.disk : latest.disk ? [latest.disk] : [];
+  const temps = cur.temps ? Object.entries(cur.temps) : [];
 
   const hostLine = host
     ? [host.os, host.arch, host.cpu_model, host.cpu_count ? `${host.cpu_count} cores` : null].filter(Boolean).join(' · ')
     : null;
 
   return (
-    <div className="h-full min-h-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 p-4 flex flex-col gap-3 overflow-auto">
+    <div className="h-full min-h-0 rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 p-4 flex flex-col gap-3 overflow-auto thin-scroll">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -150,10 +164,10 @@ export default function SystemMetrics({ samples, latest, error }) {
 
       <ChartPanel
         title="CPU"
-        legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(now.cpu)} />}
+        legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
       >
-        <AreaChart samples={samples} windowMs={windowMs} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`}
-          series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
+        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`}
+          label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
       </ChartPanel>
 
       {showCores && cores.length > 0 && (
@@ -176,12 +190,12 @@ export default function SystemMetrics({ samples, latest, error }) {
         title="Memory"
         legend={
           <>
-            <LegendItem color="var(--chart-mem)" label="RAM" value={`${formatPercent(now.mem)} (${formatBytes(now.memUsed)})`} />
-            {hasSwap && <LegendItem color="var(--chart-network)" label="Swap" value={formatPercent(now.swap)} />}
+            <LegendItem color="var(--chart-mem)" label="RAM" value={`${formatPercent(cur.mem)} (${formatBytes(cur.memUsed)})`} />
+            {hasSwap && <LegendItem color="var(--chart-network)" label="Swap" value={formatPercent(cur.swap)} />}
           </>
         }
       >
-        <AreaChart samples={samples} windowMs={windowMs} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`}
+        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`} label="Memory"
           series={[
             { key: 'mem', label: 'RAM', color: 'var(--chart-mem)' },
             ...(hasSwap ? [{ key: 'swap', label: 'Swap', color: 'var(--chart-network)' }] : []),
@@ -192,12 +206,12 @@ export default function SystemMetrics({ samples, latest, error }) {
         title="Network"
         legend={
           <>
-            <LegendItem color="var(--chart-network)" label="Up" value={formatRate(now.netUp)} />
-            <LegendItem color="var(--chart-cpu)" label="Down" value={formatRate(now.netDown)} />
+            <LegendItem color="var(--chart-network)" label="Up" value={formatRate(cur.netUp ?? 0)} />
+            <LegendItem color="var(--chart-cpu)" label="Down" value={formatRate(cur.netDown ?? 0)} />
           </>
         }
       >
-        <AreaChart samples={samples} windowMs={windowMs} formatValue={formatRate}
+        <AreaChart samples={samples} windowMs={windowMs} now={now} bytes formatValue={formatRate} label="Network"
           series={[
             { key: 'netUp', label: 'Up', color: 'var(--chart-network)' },
             { key: 'netDown', label: 'Down', color: 'var(--chart-cpu)' },
@@ -209,12 +223,12 @@ export default function SystemMetrics({ samples, latest, error }) {
           title="Disk I/O"
           legend={
             <>
-              <LegendItem color="var(--chart-disk)" label="Read" value={formatRate(now.diskRead)} />
-              <LegendItem color="var(--chart-mem)" label="Write" value={formatRate(now.diskWrite)} />
+              <LegendItem color="var(--chart-disk)" label="Read" value={formatRate(cur.diskRead ?? 0)} />
+              <LegendItem color="var(--chart-mem)" label="Write" value={formatRate(cur.diskWrite ?? 0)} />
             </>
           }
         >
-          <AreaChart samples={samples} windowMs={windowMs} formatValue={formatRate}
+          <AreaChart samples={samples} windowMs={windowMs} now={now} bytes formatValue={formatRate} label="Disk I/O"
             series={[
               { key: 'diskRead', label: 'Read', color: 'var(--chart-disk)' },
               { key: 'diskWrite', label: 'Write', color: 'var(--chart-mem)' },
@@ -222,13 +236,45 @@ export default function SystemMetrics({ samples, latest, error }) {
         </ChartPanel>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-2">
-        <StatTile label="Disk used">{formatPercent(now.disk)}</StatTile>
-        {now.load && <StatTile label="Load average">{now.load.map((n) => n.toFixed(2)).join('  ')}</StatTile>}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2 shrink-0">
+        {latest.memory?.total ? (
+          <StatTile label="Memory">{formatBytes(latest.memory.used)} / {formatBytes(latest.memory.total)}</StatTile>
+        ) : null}
+        {latest.swap?.total ? (
+          <StatTile label="Swap">{formatBytes(latest.swap.used)} / {formatBytes(latest.swap.total)}</StatTile>
+        ) : null}
+        {cur.load && <StatTile label="Load average">{cur.load.map((n) => n.toFixed(2)).join('  ')}</StatTile>}
         {temps.map(([name, value]) => (
           <StatTile key={name} label={`Temp ${name}`}>{value.toFixed(1)} °C</StatTile>
         ))}
+        {latest.network && (
+          <>
+            <StatTile label="Sent">{formatBytes(latest.network.bytes_sent)}</StatTile>
+            <StatTile label="Received">{formatBytes(latest.network.bytes_recv)}</StatTile>
+            <StatTile label="Packets sent">{latest.network.packets_sent ?? 0}</StatTile>
+            <StatTile label="Packets received">{latest.network.packets_recv ?? 0}</StatTile>
+          </>
+        )}
       </div>
+
+      {disks.length > 0 && (
+        <div className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3 space-y-2">
+          <div className="text-xs text-slate-500 dark:text-slate-400">Disks</div>
+          {disks.map((d) => (
+            <div key={d.mountpoint} className="text-xs">
+              <div className="flex justify-between gap-2 mb-1">
+                <span className="truncate">{d.mountpoint}</span>
+                <span className="font-semibold tabular-nums whitespace-nowrap">
+                  {formatBytes(d.used)} / {formatBytes(d.total)} ({formatPercent(d.percent)})
+                </span>
+              </div>
+              <div className="h-2 rounded bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div className="h-full rounded" style={{ width: `${Math.min(d.percent ?? 0, 100)}%`, backgroundColor: 'var(--chart-disk)' }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

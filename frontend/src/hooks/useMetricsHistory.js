@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { systemAPI, AuthError } from '../services/api';
-import { deriveSample, appendSample, isStale } from '../services/metricsHistory';
+import { deriveSample, appendSample, isStale, MAX_AGE_MS } from '../services/metricsHistory';
 
 // History per connection, kept outside React so it survives tab switches and a
 // remount of the Stats page. Key: connection signature. Value: { samples, lastRaw, lastT }.
 const histories = new Map();
 
-function getHistory(signature) {
+// Only the poll creates entries; reading during render must not change the Map.
+function ensureHistory(signature) {
   if (!histories.has(signature)) {
     histories.set(signature, { samples: [], lastRaw: null, lastT: null });
   }
   return histories.get(signature);
 }
+
+const NO_HISTORY = { samples: [], lastRaw: null, lastT: null };
+const RATE_FIELDS = ['netUp', 'netDown', 'diskRead', 'diskWrite'];
 
 /**
  * Polls /api/metrics and builds the chart history for the selected machine.
@@ -30,11 +34,16 @@ export function useMetricsHistory(signature, pollingInterval) {
       try {
         const raw = await systemAPI.getMetrics();
         if (!active) return;
-        const history = getHistory(signature);
+        const history = ensureHistory(signature);
         const t = Date.now();
-        // After a long gap a rate would be a meaningless average: start over.
-        const prevRaw = isStale(history.lastT, t, pollingInterval) ? null : history.lastRaw;
-        const sample = deriveSample(raw, prevRaw, t, history.lastT);
+        const stale = isStale(history.lastT, t, pollingInterval);
+        // Server timestamps on both readings give an exact rate even after a long gap
+        // (a hidden tab is polled about once a minute). Without them, a rate across a
+        // gap would be a meaningless average, so it is left out (null = gap in the chart).
+        const exact = typeof raw.sampled_at === 'number' && typeof history.lastRaw?.sampled_at === 'number';
+        const gap = stale && !exact;
+        const sample = deriveSample(raw, gap ? null : history.lastRaw, t, history.lastT);
+        if (gap) for (const field of RATE_FIELDS) sample[field] = null;
         history.samples = appendSample(history.samples, sample);
         history.lastRaw = raw;
         history.lastT = t;
@@ -48,6 +57,7 @@ export function useMetricsHistory(signature, pollingInterval) {
     };
 
     setAuthLost(false);
+    setError(null);
     poll();
     const id = pollingInterval ? setInterval(poll, pollingInterval) : null;
     return () => {
@@ -56,6 +66,9 @@ export function useMetricsHistory(signature, pollingInterval) {
     };
   }, [signature, pollingInterval]);
 
-  const history = getHistory(signature);
-  return { samples: history.samples, latest: history.lastRaw, error, authLost };
+  const history = histories.get(signature) || NO_HISTORY;
+  // Drop samples that aged out while this connection was not being polled.
+  const cutoff = Date.now() - MAX_AGE_MS;
+  const samples = history.samples.filter((s) => s.t >= cutoff);
+  return { samples, latest: history.lastRaw, error, authLost };
 }

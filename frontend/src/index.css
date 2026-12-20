@@ -174,3 +174,27 @@
   transform: scale(1.1);
   box-shadow: 0 6px 20px rgba(0,0,0,0.25);
 }
+
+/* ── Thin themed scrollbar for scrollable cards ───────────────── */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent; /* slate-300 */
+}
+.dark .thin-scroll {
+  scrollbar-color: #475569 transparent; /* slate-600 */
+}
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+.dark .thin-scroll::-webkit-scrollbar-thumb {
+  background: #475569;
+}

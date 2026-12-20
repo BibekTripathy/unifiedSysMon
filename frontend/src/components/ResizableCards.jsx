@@ -41,20 +41,29 @@ export default function ResizableCards({ metrics, processes }) {
   const onPointerDown = (card) => (e) => {
     e.preventDefault(); // no text selection while dragging
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { card, startLayout: layout, startX: e.clientX, startY: e.clientY };
+    dragRef.current = { card, startLayout: layout, startX: e.clientX, startY: e.clientY, latest: layout };
+  };
+
+  // Ends a drag and saves the last layout the drag produced. Safe to call twice
+  // (pointerup, then lostpointercapture).
+  const endDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    saveLayout(localStorage, drag.latest);
   };
 
   const onPointerMove = (e) => {
     const drag = dragRef.current;
     if (!drag) return;
+    // No button held: the release was missed (e.g. capture was lost), so stop dragging.
+    if (e.buttons === 0) {
+      endDrag();
+      return;
+    }
     const next = resizeCard(drag.startLayout, drag.card, e.clientX - drag.startX, e.clientY - drag.startY, containerWidth);
+    drag.latest = next;
     update(next, { save: false });
-  };
-
-  const onPointerUp = () => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    saveLayout(localStorage, layout);
   };
 
   const onKeyDown = (card) => (e) => {
@@ -65,12 +74,18 @@ export default function ResizableCards({ metrics, processes }) {
       e.preventDefault();
       const step = e.shiftKey ? KEY_STEP_BIG : KEY_STEP;
       const [sx, sy] = ARROWS[e.key];
-      update(resizeCard(layout, card, sx * step, sy * step, containerWidth), { save: true });
+      // A wrapped card is already full width, so a small step could never un-wrap it.
+      // Pressing Left starts from the side-by-side layout (saved share) instead.
+      const unwrap = layout.wrapped && sx < 0;
+      const start = unwrap ? { ...layout, wrapped: false, top: 'metrics' } : layout;
+      update(resizeCard(start, card, sx * step, sy * step, containerWidth), { save: true });
     }
   };
 
   const boxes = computeCardBoxes(layout, containerWidth, CARD_GAP);
-  const names = boxes.top === 'metrics' ? ['metrics', 'processes'] : ['processes', 'metrics'];
+  // The DOM order never changes (moving nodes would make the browser drop pointer
+  // capture mid-drag); CSS `order` puts the top card first when stacked.
+  const names = ['metrics', 'processes'];
   const content = { metrics, processes };
   const labels = { metrics: 'System Metrics', processes: 'Processes' };
 
@@ -95,7 +110,7 @@ export default function ResizableCards({ metrics, processes }) {
           <div
             key={card}
             className="group relative min-w-0 shrink-0"
-            style={{ width: boxes[card].width, height: boxes[card].height }}
+            style={{ width: boxes[card].width, height: boxes[card].height, order: card === boxes.top ? 0 : 1 }}
           >
             {content[card]}
             <button
@@ -104,12 +119,13 @@ export default function ResizableCards({ metrics, processes }) {
               title="Drag to resize, double-click to expand or restore"
               onPointerDown={onPointerDown(card)}
               onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onLostPointerCapture={endDrag}
               onDoubleClick={() => update(toggleExpanded(layout, card), { save: true })}
               onKeyDown={onKeyDown(card)}
               style={{ cursor: 'nwse-resize', touchAction: 'none' }}
-              className="absolute bottom-1 right-1 w-5 h-5 rounded text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-indigo-500 focus:text-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-opacity select-none"
+              className="absolute bottom-1 right-2.5 w-7 h-7 rounded text-slate-400 dark:text-slate-500 opacity-40 group-hover:opacity-100 focus:opacity-100 hover:text-indigo-500 focus:text-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 transition-opacity select-none"
             >
               <svg viewBox="0 0 20 20" className="w-full h-full" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
                 <path d="M16 6 L6 16 M16 11 L11 16" />
