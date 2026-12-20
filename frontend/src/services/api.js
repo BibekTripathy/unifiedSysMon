@@ -91,11 +91,14 @@ export const infoAPI = {
 
 export const authAPI = {
   /** Log in to (or register on) a specific target, which may not be the active one. */
-  login: async (targetUrl, username, password, { register = false } = {}) => {
+  login: async (targetUrl, username, password, { register = false, setupCode } = {}) => {
+    const form = { username, password };
+    // Only sent when given, so older servers see the same body as before.
+    if (setupCode) form.setup_code = setupCode;
     const { ok, status, json } = await httpJson(`${targetUrl}${register ? '/api/register' : '/api/login'}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ username, password }).toString(),
+      body: new URLSearchParams(form).toString(),
     }).catch((err) => {
       if (err instanceof NetworkError) throw new Error('Could not reach that server.');
       throw err;

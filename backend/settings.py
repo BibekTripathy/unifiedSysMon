@@ -145,6 +145,45 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # one week
 # Shared secret for the desktop shell. Only honoured for loopback requests.
 LOCAL_TOKEN = env("LOCAL_TOKEN")
 
+# First-run setup code. Whoever reaches a fresh server first must not be able to claim
+# it, so creating the first account needs this code, which the server prints in its
+# logs at startup. Set it in the environment to choose your own; otherwise a new one is
+# generated for each run (8 characters, no look-alikes such as 0/O or 1/I).
+_SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _generate_setup_code() -> str:
+    chars = "".join(secrets.choice(_SETUP_CODE_ALPHABET) for _ in range(8))
+    return f"{chars[:4]}-{chars[4:]}"
+
+
+MIN_SETUP_CODE_LENGTH = 8
+
+
+def normalise_setup_code(code: str) -> str:
+    """Compare codes ignoring case, spaces and dashes, so typing it by hand is forgiving."""
+    return code.replace(" ", "").replace("-", "").upper()
+
+
+def choose_setup_code(env_value: str | None) -> str:
+    """
+    Use the configured code only if it is strong enough once spaces and dashes are
+    ignored. A code like "--" would otherwise compare equal to an empty guess.
+    """
+    if env_value and len(normalise_setup_code(env_value)) >= MIN_SETUP_CODE_LENGTH:
+        return env_value
+    return _generate_setup_code()
+
+
+_configured_setup_code = env("SETUP_CODE")
+SETUP_CODE = choose_setup_code(_configured_setup_code)
+# True when a code was configured but ignored as too short, so startup can say so.
+SETUP_CODE_REJECTED = bool(_configured_setup_code) and SETUP_CODE != _configured_setup_code
+
+# Optional: create the first admin account at startup instead of using the setup code.
+ADMIN_USERNAME = env("ADMIN_USERNAME")
+ADMIN_PASSWORD = env("ADMIN_PASSWORD")
+
 # Optional override for where the built frontend lives (used by tests and custom installs).
 FRONTEND_DIST = env("FRONTEND_DIST")
 

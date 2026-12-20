@@ -28,6 +28,7 @@ INDEX_MARKER = "UNIFIEDSYSMON-TEST-INDEX-SHELL"
 ASSET_MARKER = "UNIFIEDSYSMON-TEST-ASSET-FILE"
 SECRET_MARKER = "UNIFIEDSYSMON-TEST-OUTSIDE-SECRET"
 LOCAL_TOKEN = "test-desktop-token-0123456789"
+SETUP_CODE = "TEST-ABCD"  # the first account needs this code (alphabet has no I, O, 0, 1)
 
 DATA_DIR.mkdir()
 (DIST_DIR / "assets").mkdir(parents=True)
@@ -43,6 +44,10 @@ os.environ.pop("PORTSCANNER_LOCAL_TOKEN", None)
 os.environ.pop("PORTSCANNER_DATA_DIR", None)
 os.environ.pop("UNIFIEDSYSMON_MODE", None)
 os.environ.pop("PORTSCANNER_MODE", None)
+os.environ["UNIFIEDSYSMON_SETUP_CODE"] = SETUP_CODE
+for _name in ("PORTSCANNER_SETUP_CODE", "UNIFIEDSYSMON_ADMIN_USERNAME", "UNIFIEDSYSMON_ADMIN_PASSWORD",
+              "PORTSCANNER_ADMIN_USERNAME", "PORTSCANNER_ADMIN_PASSWORD"):
+    os.environ.pop(_name, None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
@@ -121,7 +126,8 @@ def client(make_client):
 @pytest.fixture
 def logged_in_client(client):
     """Registers the first account, logs in and sets the Bearer header."""
-    r = client.post("/api/register", data={"username": "admin", "password": "correct-horse-1"})
+    r = client.post("/api/register", data={"username": "admin", "password": "correct-horse-1",
+                                           "setup_code": SETUP_CODE})
     assert r.status_code == 200
     r = client.post("/api/login", data={"username": "admin", "password": "correct-horse-1"})
     assert r.status_code == 200

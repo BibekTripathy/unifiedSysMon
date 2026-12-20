@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, Path, Query, Request, status
+from fastapi import FastAPI, Form, HTTPException, Depends, Path, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import os
@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 # Internal imports
 from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
-from database import engine, Base, get_db
+from database import engine, Base, get_db, SessionLocal
 from modules.system_utils import get_cpu_info, get_memory_info, get_disk_info, get_network_info, get_uptime
 from modules.system_utils import (
     get_swap_info, get_disk_io, get_load_avg, get_temperatures, get_host_info,
@@ -39,6 +39,11 @@ models.Base.metadata.create_all(bind=engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    db = SessionLocal()
+    try:
+        bootstrap_accounts(db)
+    finally:
+        db.close()
     yield
     # Stop running network scans and their background thread on shutdown.
     job_manager.shutdown()
@@ -194,6 +199,8 @@ def get_instance_info(db: Session = Depends(get_db)):
     info["docker_available"] = docker_service.get_client() is not None
     # Only true on a fresh instance, where the first account still has to be made.
     info["registration_open"] = count_users(db) == 0
+    # Fresh server that wants a setup code (the desktop app is set up by its own shell).
+    info["setup_required"] = (not settings.IS_DESKTOP) and info["registration_open"]
     return {"status": "success", "data": info}
 
 
@@ -201,10 +208,53 @@ MIN_PASSWORD_LENGTH = 8
 _register_lock = threading.Lock()
 
 
+def bootstrap_accounts(db: Session) -> None:
+    """
+    Run at startup. On a fresh server, create the admin from the environment if it is
+    configured; otherwise print the setup code the first person must enter.
+    """
+    if settings.IS_DESKTOP:
+        return  # the desktop app signs the local user in itself
+
+    with _register_lock:
+        if count_users(db) > 0:
+            return  # never add or change accounts that already exist
+
+        username = settings.ADMIN_USERNAME
+        password = settings.ADMIN_PASSWORD
+        if username and password:
+            if len(password) >= MIN_PASSWORD_LENGTH:
+                db.add(models.User(username=username,
+                                   hashed_password=auth.get_password_hash(password)))
+                db.commit()
+                logger.warning("Admin account '%s' was created from the environment.", username)
+                return
+            logger.error(
+                "UNIFIEDSYSMON_ADMIN_PASSWORD is shorter than %d characters; "
+                "no admin account was created.", MIN_PASSWORD_LENGTH)
+        elif username or password:
+            logger.error(
+                "Set both UNIFIEDSYSMON_ADMIN_USERNAME and UNIFIEDSYSMON_ADMIN_PASSWORD "
+                "to create an admin from the environment; only one is set, so none was created.")
+
+    # Still no accounts: show the setup code where the operator will look.
+    if settings.SETUP_CODE_REJECTED:
+        logger.error(
+            "UNIFIEDSYSMON_SETUP_CODE was ignored: it needs at least %d letters or digits "
+            "(spaces and dashes do not count). A random setup code is used instead.",
+            settings.MIN_SETUP_CODE_LENGTH)
+    bar = "=" * 60
+    logger.warning(
+        "\n%s\n  FIRST-RUN SETUP\n  No account exists yet. Open this server in the app and\n"
+        "  enter this setup code to create the admin account:\n\n      %s\n%s",
+        bar, settings.SETUP_CODE, bar)
+
+
 @app.post("/api/register")
 def register_user(
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
+    setup_code: str = Form(""),
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ):
@@ -212,14 +262,35 @@ def register_user(
     Registers a new user.
 
     This service can kill processes and control containers, so registration is not
-    open: the first account on a fresh instance can be created by anyone who can
-    reach it (there is nobody to authorise it yet), and after that only an existing
-    user may add another. Without this, anyone who found an exposed instance could
-    simply sign themselves up.
+    open. The first account on a fresh instance needs the setup code printed in the
+    server's logs: merely reaching the port first is not enough to claim the server.
+    After that only an existing user may add another. Without this, anyone who found
+    an exposed instance could simply sign themselves up.
     """
     # Cheap auth check first, so unauthenticated callers get 401 before any bcrypt work.
     if count_users(db) > 0:
         get_current_user(request=request, token=token, db=db)
+    else:
+        # Wrong guesses share the login limiter, so the code cannot be brute-forced.
+        # Even the desktop local token does not replace the code here.
+        client = request.client.host if request.client else "unknown"
+        wait = login_limiter.seconds_blocked(client)
+        if wait:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed attempts. Try again in {wait} seconds.",
+            )
+        given = settings.normalise_setup_code(setup_code)
+        expected = settings.normalise_setup_code(settings.SETUP_CODE)
+        # An empty code never matches, even if the expected one is somehow empty too.
+        if not given or not expected or not _secrets.compare_digest(
+            given.encode(), expected.encode()
+        ):
+            login_limiter.record_failure(client)
+            raise HTTPException(
+                status_code=403,
+                detail="That setup code is not right. Check the server's logs for the current one.",
+            )
 
     if len(form_data.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(

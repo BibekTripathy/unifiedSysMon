@@ -164,8 +164,20 @@ volumes:
 The container uses host networking, so nothing is published with `ports:`: the app
 listens directly on the host's port 8000. To change it, set `UNIFIEDSYSMON_PORT` in
 `environment:`. Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
-the desktop app under **Servers → Add a server**. Register the first account on the
-login screen.
+the desktop app under **Servers → Add a server**. Creating the
+first account needs a one-time **setup code**: the server prints it in its logs when it
+starts with no accounts (`docker logs system-monitor`), and the login screen asks for it.
+Alternatively set `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD` (at
+least 8 characters) and the admin is created at startup. Both are ignored once any account exists.
+
+A setup code set in `UNIFIEDSYSMON_SETUP_CODE` must have at least 8 letters or digits
+(spaces and dashes don't count); otherwise a random one is used and printed. If you ever run
+several worker processes, set `UNIFIEDSYSMON_SETUP_CODE` so all of them accept the same code.
+
+Wrong setup codes count toward the same per-address lockout as wrong passwords (10 tries,
+5 minutes). Behind a reverse proxy or NAT where all clients share one address, someone
+else's bad guesses can lock you out briefly. Restarting the server, or setting the admin with
+`UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD`, avoids it.
 
 Ten failed logins from one address lock that address out for five minutes. The
 address is the one on the socket: `X-Forwarded-For` is deliberately not trusted, so
@@ -226,6 +238,8 @@ Both the container and the binary read:
 | `UNIFIEDSYSMON_DATA_DIR` | per-user app data dir | database, key and logs |
 | `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |
+| `UNIFIEDSYSMON_SETUP_CODE` | generated at each start | code needed to create the first account; printed in the server log |
+| `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters) |
 | `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC` | unset | set to `1` to let the network scan probe public addresses |
 
 The app was called portScanner before 2.2.0. The old `PORTSCANNER_*` names are still
