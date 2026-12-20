@@ -57,4 +57,4 @@ after the full suite has been rerun.
   (`newWidth > row - MIN_CARD_WIDTH`); `loadLayout` migrates a saved single `height` to both cards.
   The test file was updated to match before the implementation; new pure helpers are covered by the
   new file `frontend/tests/chart-views.test.mjs`.
-- **Result:** pending: the implementation must make both files pass.
+- **Result:** `card-layout.test.mjs` and `chart-views.test.mjs` pass after b51807e (per-card heights, symmetric wrap) and a5837f6 (chart helpers); full frontend suite 8/8 files passed (merge b78c90e, rechecked at aa81e70).
