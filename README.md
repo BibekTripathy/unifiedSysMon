@@ -9,7 +9,7 @@ It ships three ways, all from one codebase:
 | How you run it | What it is | Login |
 | --- | --- | --- |
 | **Desktop app** (Linux, Windows) | A native window that starts its own backend on loopback | None — you are already at the machine |
-| **Docker container** | The web UI and API on a server, reachable at `http://<server>:8000` | Username + password (JWT) |
+| **Docker container** | The web UI and API on a server, reachable at `http://127.0.0.1:8000` on the server by default; other machines need an opt-in (see [Reaching it from other machines](#reaching-it-from-other-machines)) | Username + password (JWT) |
 | **Headless binary** | A single file that serves the same web UI, for a box without Docker | Username + password (JWT) |
 
 The desktop app can also **add servers by address** and switch between them from the
@@ -139,13 +139,17 @@ Use the `docker-compose.yml` from this repository:
 docker compose up -d
 ```
 
-Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
-the desktop app under **Servers → Add a server**. To change the port, set
-`UNIFIEDSYSMON_PORT` in `environment:` and the `ports:` mapping to match. Creating the
-first account needs a one-time **setup code**: the server prints it in its logs when it
-starts with no accounts (`docker logs system-monitor`), and the login screen asks for it.
-Alternatively set `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD` (at
-least 8 characters) and the admin is created at startup. Both are ignored once any account exists.
+By default it is reachable only from that machine: open `http://127.0.0.1:8000` there
+(use `127.0.0.1`, not `localhost`, which can resolve to the IPv6 address `::1` where
+only IPv4 `127.0.0.1` is published). To use it from other devices, or from the desktop
+app on another machine (**Servers → Add a server**), make the one-line change in
+[Reaching it from other machines](#reaching-it-from-other-machines). To change the port,
+set `UNIFIEDSYSMON_PORT` in `environment:` and the `ports:` mapping to match, keeping the
+`127.0.0.1:` prefix (for example `"127.0.0.1:9000:9000"`). Creating the first account
+needs a one-time **setup code**: the server prints it in its logs when it starts with no
+accounts (`docker logs system-monitor`), and the login screen asks for it. Alternatively
+set `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD` (at least 8
+characters) and the admin is created at startup. Both are ignored once any account exists.
 
 A setup code set in `UNIFIEDSYSMON_SETUP_CODE` must have at least 8 letters or digits
 (spaces and dashes don't count); otherwise a random one is used and printed. If you ever run
@@ -182,8 +186,17 @@ docker compose down
 docker compose -f docker-compose.privileged.yml up -d
 ```
 
-The default publishes port 8000 on all interfaces (`0.0.0.0`). Restrict it with a firewall
-or a host address in `ports:` if needed.
+#### Reaching it from other machines
+
+Both files listen on this machine only by default. To reach the app from other devices,
+make one change and restart:
+
+- `docker-compose.yml`: change `- "127.0.0.1:8000:8000"` to `- "8000:8000"`.
+- `docker-compose.privileged.yml`: change `UNIFIEDSYSMON_HOST: "127.0.0.1"` to `"0.0.0.0"`.
+
+> Only do this behind the app's login, and ideally behind a reverse proxy with TLS or a
+> tunnel/VPN. The app can kill processes (and with the privileged file, control the host),
+> so never expose it directly to the internet.
 
 The default setup includes a one-shot `fix-data-permissions` service that gives the data
 volume to the app user, so volumes created by older (root) versions, or used by the
@@ -243,7 +256,7 @@ Both the container and the binary read:
 | --- | --- | --- |
 | `UNIFIEDSYSMON_SECRET_KEY` | generated into the data dir | JWT signing key |
 | `UNIFIEDSYSMON_DATA_DIR` | per-user app data dir | database, key and logs |
-| `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind |
+| `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind; the privileged compose file sets `127.0.0.1` |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |
 | `UNIFIEDSYSMON_SETUP_CODE` | generated at each start | code needed to create the first account; printed in the server log |
 | `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters) |

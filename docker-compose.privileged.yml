@@ -18,7 +18,8 @@ services:
     # To report on the HOST rather than on the container:
     #   network_mode: host  -> the host's real listening ports and network counters.
     #                          Ports are not published; the app listens on the host's
-    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
+    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it),
+    #                          on this machine only unless UNIFIEDSYSMON_HOST says otherwise.
     #   pid: host           -> the host's processes.
     #   privileged          -> read details of, and kill, other users' processes.
     # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
@@ -30,6 +31,9 @@ services:
       # the /data volume on first run, which is fine as long as that volume persists.
       # UNIFIEDSYSMON_SECRET_KEY: "change-me"
       UNIFIEDSYSMON_DATA_DIR: /data
+      # Listens on this machine only. Set it to "0.0.0.0" to listen on all interfaces, and
+      # only then behind the app's login, ideally with a reverse proxy (TLS) or a tunnel/VPN.
+      UNIFIEDSYSMON_HOST: "127.0.0.1"
       # UNIFIEDSYSMON_PORT: "8000"
       # First account: the first start prints a setup code in `docker logs system-monitor`.
       # Enter it in the app to create the admin. Or fix the code / create the admin here:

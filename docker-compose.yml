@@ -1,6 +1,9 @@
 # Default setup: unprivileged and non-root. The container monitors ITSELF (its own
 # processes, ports and network counters), not the host. The Docker tab and killing other
-# users' processes are not available. Port 8000 is published on all interfaces (0.0.0.0).
+# users' processes are not available.
+# Port 8000 is published on this machine only (127.0.0.1). To reach it from other
+# machines, change the `ports:` line below to "8000:8000". Only do that behind the app's
+# login, ideally with a reverse proxy (TLS) or a tunnel/VPN; never straight to the internet.
 # To monitor the host instead, use the privileged file (effective root on the host):
 #   docker compose down && docker compose -f docker-compose.privileged.yml up -d
 services:
@@ -28,7 +31,7 @@ services:
       fix-data-permissions:
         condition: service_completed_successfully
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     # Same non-root user as the image, stated here so an older (root) image also works.
     user: "10001:10001"
     # No capabilities needed: port 8000 is unprivileged and the app runs as a normal user.
