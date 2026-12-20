@@ -170,6 +170,15 @@ starts with no accounts (`docker logs system-monitor`), and the login screen ask
 Alternatively set `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD` (at
 least 8 characters) and the admin is created at startup. Both are ignored once any account exists.
 
+A setup code set in `UNIFIEDSYSMON_SETUP_CODE` must have at least 8 letters or digits
+(spaces and dashes don't count); otherwise a random one is used and printed. If you ever run
+several worker processes, set `UNIFIEDSYSMON_SETUP_CODE` so all of them accept the same code.
+
+Wrong setup codes count toward the same per-address lockout as wrong passwords (10 tries,
+5 minutes). Behind a reverse proxy or NAT where all clients share one address, someone
+else's bad guesses can lock you out briefly. Restarting the server, or setting the admin with
+`UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD`, avoids it.
+
 Ten failed logins from one address lock that address out for five minutes. The
 address is the one on the socket: `X-Forwarded-For` is deliberately not trusted, so
 behind a reverse proxy every client counts as the proxy and the lockout applies to

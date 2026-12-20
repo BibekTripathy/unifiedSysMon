@@ -205,11 +205,6 @@ MIN_PASSWORD_LENGTH = 8
 _register_lock = threading.Lock()
 
 
-def _normalise_code(code: str) -> str:
-    """Compare codes ignoring case, spaces and dashes, so typing it by hand is forgiving."""
-    return code.replace(" ", "").replace("-", "").upper()
-
-
 def bootstrap_accounts(db: Session) -> None:
     """
     Run at startup. On a fresh server, create the admin from the environment if it is
@@ -240,6 +235,11 @@ def bootstrap_accounts(db: Session) -> None:
                 "to create an admin from the environment; only one is set, so none was created.")
 
     # Still no accounts: show the setup code where the operator will look.
+    if settings.SETUP_CODE_REJECTED:
+        logger.error(
+            "UNIFIEDSYSMON_SETUP_CODE was ignored: it needs at least %d letters or digits "
+            "(spaces and dashes do not count). A random setup code is used instead.",
+            settings.MIN_SETUP_CODE_LENGTH)
     bar = "=" * 60
     logger.warning(
         "\n%s\n  FIRST-RUN SETUP\n  No account exists yet. Open this server in the app and\n"
@@ -277,9 +277,11 @@ def register_user(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Too many failed attempts. Try again in {wait} seconds.",
             )
-        if not _secrets.compare_digest(
-            _normalise_code(setup_code).encode(),
-            _normalise_code(settings.SETUP_CODE).encode(),
+        given = settings.normalise_setup_code(setup_code)
+        expected = settings.normalise_setup_code(settings.SETUP_CODE)
+        # An empty code never matches, even if the expected one is somehow empty too.
+        if not given or not expected or not _secrets.compare_digest(
+            given.encode(), expected.encode()
         ):
             login_limiter.record_failure(client)
             raise HTTPException(
