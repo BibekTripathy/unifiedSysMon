@@ -3,13 +3,17 @@ import time
 import pytest
 
 import main
-from conftest import LOCAL_TOKEN, LOOPBACK_V4, LOOPBACK_V6, REMOTE
+from conftest import LOCAL_TOKEN, LOOPBACK_V4, LOOPBACK_V6, REMOTE, SETUP_CODE
 
 GOOD = "correct-horse-1"
 
 
-def register(client, username="admin", password=GOOD, **kw):
-    return client.post("/api/register", data={"username": username, "password": password}, **kw)
+def register(client, username="admin", password=GOOD, setup_code=SETUP_CODE, **kw):
+    """Sends the setup code by default; pass setup_code=None to leave it out."""
+    data = {"username": username, "password": password}
+    if setup_code is not None:
+        data["setup_code"] = setup_code
+    return client.post("/api/register", data=data, **kw)
 
 
 def login(client, username="admin", password=GOOD):
@@ -18,13 +22,15 @@ def login(client, username="admin", password=GOOD):
 
 # ---- register ----
 
-def test_first_account_can_register_without_login(client):
+def test_first_account_needs_setup_code(client):
+    assert register(client, setup_code=None).status_code == 403
     assert register(client).status_code == 200
 
 
 def test_register_gated_after_first_account(client):
     assert register(client).status_code == 200
-    assert register(client, "second").status_code == 401
+    # Even with the setup code, a second account needs a login.
+    assert register(client, "second", setup_code=SETUP_CODE).status_code == 401
 
 
 def test_register_allowed_with_jwt(logged_in_client):

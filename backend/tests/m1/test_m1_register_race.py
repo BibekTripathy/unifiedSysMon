@@ -2,6 +2,7 @@
 import threading
 
 import main
+from conftest import SETUP_CODE
 
 
 def test_concurrent_first_registrations_create_one_account(make_client, db_session, monkeypatch):
@@ -24,7 +25,8 @@ def test_concurrent_first_registrations_create_one_account(make_client, db_sessi
     def register(i, username):
         try:
             r = clients[i].post("/api/register",
-                                data={"username": username, "password": "correct-horse-1"})
+                                data={"username": username, "password": "correct-horse-1",
+                                        "setup_code": SETUP_CODE})
             statuses[i] = r.status_code
         except Exception as e:  # pragma: no cover - reported below
             errors.append(e)
