@@ -77,6 +77,8 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
       let aValue = a[sortConfig.key];
       let bValue = b[sortConfig.key];
       
+      // normalizeProcess fills missing fields, so aValue is never null here; bValue is
+      // guarded too in case a row of another type slips in.
       if (typeof aValue === 'string') {
         aValue = aValue.toLowerCase();
         bValue = String(bValue ?? '').toLowerCase();

@@ -39,6 +39,7 @@ const HIDDEN_VALUES = ['access_denied', 'unknown'];
 export function hasHiddenOwners(ports) {
   if (!Array.isArray(ports)) return false;
   return ports.some((row) => {
+    if (!row || typeof row !== 'object') return false;
     const user = row.process_user || row.username;
     return HIDDEN_VALUES.includes(row.process_name) || HIDDEN_VALUES.includes(user);
   });

@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react';
-import { infoAPI } from '../services/api';
-import { dockerTabState, DOCKER_UNAVAILABLE_TITLE } from '../services/displayText';
 import { useNavigate } from 'react-router-dom';
 import SystemMetrics from '../components/SystemMetrics';
 import ProcessList from '../components/ProcessList';
@@ -12,6 +10,8 @@ import { useTheme } from '../hooks/useTheme'; // ensure styles are applied if ne
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
 import { useMetricsHistory } from '../hooks/useMetricsHistory';
+import { infoAPI } from '../services/api';
+import { dockerTabState, DOCKER_UNAVAILABLE_TITLE } from '../services/displayText';
 
 function Stats() {
   const navigate = useNavigate();
@@ -105,15 +105,15 @@ function Stats() {
 
       {/* Tab Navigation */}
       <nav className="flex gap-2 mb-6 w-fit">
-        {['overview', 'processes', 'docker'].map((tab) => (
+        {['overview', 'processes', 'docker'].map((tab) => {
+          const dockerGreyed = tab === 'docker' && dockerState === 'unavailable';
+          return (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
             // Greyed out but still clickable, so the tab can explain itself.
-            title={tab === 'docker' && dockerState === 'unavailable' ? DOCKER_UNAVAILABLE_TITLE : undefined}
-            className={`px-4 py-2 rounded-lg text-sm font-medium capitalize transition-all ${
-              tab === 'docker' && dockerState === 'unavailable' ? 'opacity-50' : ''
-            } ${
+            title={dockerGreyed ? DOCKER_UNAVAILABLE_TITLE : undefined}
+            className={`px-4 py-2 rounded-lg text-sm font-medium capitalize transition-all ${dockerGreyed ? 'opacity-50' : ''} ${
               activeTab === tab
                 ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 shadow-sm border border-slate-200 dark:border-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-white/50 dark:hover:bg-slate-800/50 border border-transparent'
@@ -121,7 +121,8 @@ function Stats() {
           >
             {tab}
           </button>
-        ))}
+          );
+        })}
       </nav>
 
       {/* Content */}

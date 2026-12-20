@@ -195,6 +195,11 @@ function NetworkScan() {
 
   const sorted = sortResults(job?.results ?? [], sort.key, sort.direction);
   const results = sorted.slice(0, MAX_ROWS);
+
+  // Text for an empty table: say how much was checked once a scan has finished.
+  let emptyText = 'No results to show.';
+  if (running) emptyText = 'No open ports found yet.';
+  else if (job?.state === 'completed' && !showAll) emptyText = noOpenPortsMessage(job);
   const percent = progressPercent(job?.progress);
   const counts = job?.counts ?? {};
 
@@ -393,11 +398,7 @@ function NetworkScan() {
                 {results.length === 0 && (
                   <tr>
                     <td colSpan={COLUMNS.length} className="py-4 text-slate-500 dark:text-slate-400">
-                      {running
-                        ? 'No open ports found yet.'
-                        : job?.state === 'completed' && !showAll
-                          ? noOpenPortsMessage(job)
-                          : 'No results to show.'}
+                      {emptyText}
                     </td>
                   </tr>
                 )}
