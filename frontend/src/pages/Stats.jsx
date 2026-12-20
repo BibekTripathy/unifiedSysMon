@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SystemMetrics from '../components/SystemMetrics';
 import ProcessList from '../components/ProcessList';
 import DockerStatus from '../components/DockerStatus';
-import SplitPane from '../components/SplitPane';
+import ResizableCards from '../components/ResizableCards';
 import { ArrowLeft } from 'lucide-react';
 import '../index.css';
 import { useTheme } from '../hooks/useTheme'; // ensure styles are applied if needed
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
+import { useMetricsHistory } from '../hooks/useMetricsHistory';
 
 function Stats() {
   const navigate = useNavigate();
@@ -18,6 +19,12 @@ function Stats() {
   // `signature` changes when a different machine is selected; using it as a key below
   // discards the previous machine's readings instead of blending them.
   const { active, signature } = useConnections();
+  // Polled here (not inside the card) so the charts keep filling on the other tabs too.
+  const { samples, latest, error, authLost } = useMetricsHistory(signature, pollingInterval);
+
+  useEffect(() => {
+    if (authLost) navigate('/login');
+  }, [authLost, navigate]);
 
   return (
     <div className="min-h-screen p-4 md:p-8 transition-colors duration-300 bg-[#87CEEB] dark:bg-[#040d1a] text-black dark:text-white">
@@ -104,10 +111,9 @@ function Stats() {
       {/* Content */}
       <main key={signature}>
         {activeTab === 'overview' && (
-          <SplitPane
-            defaultLeftWidth={33}
-            left={<SystemMetrics pollingInterval={pollingInterval} />}
-            right={<ProcessList compact pollingInterval={pollingInterval} />}
+          <ResizableCards
+            metrics={<SystemMetrics samples={samples} latest={latest} error={error} />}
+            processes={<ProcessList compact pollingInterval={pollingInterval} />}
           />
         )}
         {activeTab === 'processes' && <ProcessList pollingInterval={pollingInterval} />}
