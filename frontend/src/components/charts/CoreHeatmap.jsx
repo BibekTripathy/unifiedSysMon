@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { bucketCores, heatLevel } from '../../services/heatmap';
 import useElementSize from './useElementSize';
 
@@ -17,6 +18,41 @@ const LEVEL_CLASSES = [
 function formatTime(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
+
+/** Row label shown only every few rows, so thin rows (many cores) do not overlap labels. */
+function showLabel(core, cores, every) {
+  if (core === 0 || core === cores - 1) return true;
+  return core % every === 0 && cores - 1 - core >= every;
+}
+
+// memo: the page re-renders every few seconds, but the cells only change with new samples.
+const HeatGrid = memo(function HeatGrid({ cells, columns, cores }) {
+  const rowHeight = cores > 16 ? 8 : 12;
+  const every = Math.ceil(12 / (rowHeight + 1)); // labels at least 12 px apart
+  return (
+    <div role="img" aria-label={`Heatmap of CPU load for ${cores} cores`} className="flex flex-col gap-px">
+      {cells.map((row, core) => (
+        <div key={core} className="flex items-center gap-1" style={{ height: rowHeight }}>
+          <span className="text-[9px] leading-none text-right text-slate-500 dark:text-slate-400 shrink-0" style={{ width: LABEL_WIDTH - 4 }}>
+            {showLabel(core, cores, every) ? `C${core}` : ''}
+          </span>
+          <div className="flex-1 h-full grid gap-px" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+            {row.map((value, col) => {
+              const level = heatLevel(value, LEVELS);
+              return (
+                <div
+                  key={col}
+                  title={level >= 0 ? `Core ${core}: ${value.toFixed(0)}%` : undefined}
+                  className={level >= 0 ? LEVEL_CLASSES[level] : ''}
+                />
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+});
 
 /** Per-core CPU load over the selected window: one row per core, one column per time slice. */
 export default function CoreHeatmap({ samples, windowMs, now }) {
@@ -47,27 +83,7 @@ export default function CoreHeatmap({ samples, windowMs, now }) {
           </div>
         ) : (
           <>
-            <div role="img" aria-label={`Heatmap of CPU load for ${cores} cores`} className="flex flex-col gap-px">
-              {cells.map((row, core) => (
-                <div key={core} className="flex items-center gap-1" style={{ height: cores > 16 ? 8 : 12 }}>
-                  <span className="text-[9px] leading-none text-right text-slate-500 dark:text-slate-400 shrink-0" style={{ width: LABEL_WIDTH - 4 }}>
-                    C{core}
-                  </span>
-                  <div className="flex-1 h-full grid gap-px" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-                    {row.map((value, col) => {
-                      const level = heatLevel(value, LEVELS);
-                      return (
-                        <div
-                          key={col}
-                          title={level >= 0 ? `Core ${core}: ${value.toFixed(0)}%` : undefined}
-                          className={level >= 0 ? LEVEL_CLASSES[level] : ''}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <HeatGrid cells={cells} columns={columns} cores={cores} />
             <div className="flex justify-between mt-1 text-[10px] text-slate-500 dark:text-slate-400" style={{ paddingLeft: LABEL_WIDTH }}>
               <span>{formatTime(start)}</span>
               <span>{formatTime(end)}</span>

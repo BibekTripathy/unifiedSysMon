@@ -19,5 +19,5 @@ export function formatRate(bytesPerSecond) {
 }
 
 export function formatPercent(value) {
-  return `${(value ?? 0).toFixed(1)}%`;
+  return Number.isFinite(value) ? `${value.toFixed(1)}%` : '–';
 }

@@ -16,7 +16,7 @@ function Donut({ label, percent, detail, color }) {
             strokeLinecap="butt" strokeDasharray={`${filled} ${gap}`} />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center text-sm font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-          {Math.round(percent ?? 0)}%
+          {Number.isFinite(percent) ? `${Math.round(percent)}%` : '–'}
         </div>
       </div>
       <div className="mt-1 font-semibold text-slate-700 dark:text-slate-300 max-w-full truncate">{label}</div>
@@ -44,9 +44,9 @@ export default function DonutsView({ cur, memory, swap, disks }) {
           detail={swap?.total ? `${formatBytes(swap.used)} / ${formatBytes(swap.total)}` : null}
         />
       )}
-      {disks.map((d) => (
+      {disks.map((d, i) => (
         <Donut
-          key={d.mountpoint}
+          key={`${d.mountpoint}-${i}`}
           label={d.mountpoint}
           percent={d.percent}
           color="var(--chart-disk)"

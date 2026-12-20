@@ -80,7 +80,9 @@ export function resizeCard(startLayout, card, dx, dy, containerWidth, gap = CARD
   // Too wide for the row: the other card would get less than MIN_CARD_WIDTH, so it
   // wraps below at full width. Same rule for both cards.
   if (newWidth > row - MIN_CARD_WIDTH) {
-    return { ...startLayout, [heightKey]: height, wrapped: true, top: card };
+    // Already stacked: keep the order, or the cards would swap while only the height changes.
+    const top = startLayout.wrapped ? startLayout.top : card;
+    return { ...startLayout, [heightKey]: height, wrapped: true, top };
   }
 
   const width = Math.max(newWidth, MIN_CARD_WIDTH);
@@ -103,7 +105,7 @@ export function toggleExpanded(layout, card) {
 export function loadLayout(storage, key = STORAGE_KEY) {
   let saved = null;
   try {
-    saved = JSON.parse(storage.getItem(key));
+    saved = JSON.parse(storage?.getItem(key));
   } catch {
     return { ...DEFAULT_LAYOUT };
   }
@@ -129,7 +131,7 @@ export function loadLayout(storage, key = STORAGE_KEY) {
 /** Saves the layout; storage problems (private mode, quota) are ignored. */
 export function saveLayout(storage, layout, key = STORAGE_KEY) {
   try {
-    storage.setItem(key, JSON.stringify(layout));
+    storage?.setItem(key, JSON.stringify(layout));
   } catch {
     // The layout just won't be remembered.
   }

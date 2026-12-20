@@ -5,6 +5,7 @@ import BarsView from './charts/BarsView';
 import DonutsView from './charts/DonutsView';
 import CoreHeatmap from './charts/CoreHeatmap';
 import { formatBytes, formatPercent, formatRate } from './charts/format';
+import { safeStorage } from '../services/storage';
 import { CHART_TYPES, loadChartType, saveChartType } from '../services/chartPrefs';
 
 const WINDOWS = [
@@ -71,12 +72,12 @@ function StatTile({ label, children }) {
  */
 export default function SystemMetrics({ samples, latest, error }) {
   const [windowMs, setWindowMs] = useState(WINDOWS[1].ms);
-  const [chartType, setChartType] = useState(() => loadChartType(window.localStorage));
+  const [chartType, setChartType] = useState(() => loadChartType(safeStorage()));
   const now = useNow(5000);
 
   const changeChartType = (type) => {
     setChartType(type);
-    saveChartType(window.localStorage, type);
+    saveChartType(safeStorage(), type);
   };
 
   if (error && !latest) {
@@ -126,11 +127,11 @@ export default function SystemMetrics({ samples, latest, error }) {
             <div className="text-xs text-slate-500 dark:text-slate-400">Uptime {formatUptime(latest.uptime)}</div>
           ) : null}
         </div>
-        </div>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
-          <ChartTypeSwitch types={CHART_TYPES} value={chartType} onChange={changeChartType} />
-          {showWindow && (
+        <ChartTypeSwitch types={CHART_TYPES} value={chartType} onChange={changeChartType} />
+        {showWindow && (
           <div className="flex rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden" role="group" aria-label="Time window">
             {WINDOWS.map((w) => (
               <button
@@ -147,7 +148,7 @@ export default function SystemMetrics({ samples, latest, error }) {
               </button>
             ))}
           </div>
-          )}
+        )}
       </div>
 
       {error && <div className="text-xs text-red-400">Latest refresh failed: {error}</div>}
@@ -162,65 +163,65 @@ export default function SystemMetrics({ samples, latest, error }) {
 
       {showHistory && (
         <>
-      {chartType !== 'heatmap' && (
-      <ChartPanel
-        title="CPU"
-        legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
-      >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`}
-          label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
-      </ChartPanel>
-      )}
+          {chartType !== 'heatmap' && (
+            <ChartPanel
+              title="CPU"
+              legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
+            >
+              <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`}
+                label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
+            </ChartPanel>
+          )}
 
-      <ChartPanel
-        title="Memory"
-        legend={
-          <>
-            <LegendItem color="var(--chart-mem)" label="RAM" value={`${formatPercent(cur.mem)} (${formatBytes(cur.memUsed)})`} />
-            {hasSwap && <LegendItem color="var(--chart-network)" label="Swap" value={formatPercent(cur.swap)} />}
-          </>
-        }
-      >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`} label="Memory"
-          series={[
-            { key: 'mem', label: 'RAM', color: 'var(--chart-mem)' },
-            ...(hasSwap ? [{ key: 'swap', label: 'Swap', color: 'var(--chart-network)' }] : []),
-          ]} />
-      </ChartPanel>
+          <ChartPanel
+            title="Memory"
+            legend={
+              <>
+                <LegendItem color="var(--chart-mem)" label="RAM" value={`${formatPercent(cur.mem)} (${formatBytes(cur.memUsed)})`} />
+                {hasSwap && <LegendItem color="var(--chart-network)" label="Swap" value={formatPercent(cur.swap)} />}
+              </>
+            }
+          >
+            <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`} label="Memory"
+              series={[
+                { key: 'mem', label: 'RAM', color: 'var(--chart-mem)' },
+                ...(hasSwap ? [{ key: 'swap', label: 'Swap', color: 'var(--chart-network)' }] : []),
+              ]} />
+          </ChartPanel>
 
-      <ChartPanel
-        title="Network"
-        legend={
-          <>
-            <LegendItem color="var(--chart-network)" label="Up" value={formatRate(cur.netUp ?? 0)} />
-            <LegendItem color="var(--chart-cpu)" label="Down" value={formatRate(cur.netDown ?? 0)} />
-          </>
-        }
-      >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Network"
-          series={[
-            { key: 'netUp', label: 'Up', color: 'var(--chart-network)' },
-            { key: 'netDown', label: 'Down', color: 'var(--chart-cpu)' },
-          ]} />
-      </ChartPanel>
+          <ChartPanel
+            title="Network"
+            legend={
+              <>
+                <LegendItem color="var(--chart-network)" label="Up" value={formatRate(cur.netUp ?? 0)} />
+                <LegendItem color="var(--chart-cpu)" label="Down" value={formatRate(cur.netDown ?? 0)} />
+              </>
+            }
+          >
+            <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Network"
+              series={[
+                { key: 'netUp', label: 'Up', color: 'var(--chart-network)' },
+                { key: 'netDown', label: 'Down', color: 'var(--chart-cpu)' },
+              ]} />
+          </ChartPanel>
 
-      {hasDiskIo && (
-        <ChartPanel
-          title="Disk I/O"
-          legend={
-            <>
-              <LegendItem color="var(--chart-disk)" label="Read" value={formatRate(cur.diskRead ?? 0)} />
-              <LegendItem color="var(--chart-mem)" label="Write" value={formatRate(cur.diskWrite ?? 0)} />
-            </>
-          }
-        >
-          <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Disk I/O"
-            series={[
-              { key: 'diskRead', label: 'Read', color: 'var(--chart-disk)' },
-              { key: 'diskWrite', label: 'Write', color: 'var(--chart-mem)' },
-            ]} />
-        </ChartPanel>
-      )}
+          {hasDiskIo && (
+            <ChartPanel
+              title="Disk I/O"
+              legend={
+                <>
+                  <LegendItem color="var(--chart-disk)" label="Read" value={formatRate(cur.diskRead ?? 0)} />
+                  <LegendItem color="var(--chart-mem)" label="Write" value={formatRate(cur.diskWrite ?? 0)} />
+                </>
+              }
+            >
+              <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Disk I/O"
+                series={[
+                  { key: 'diskRead', label: 'Read', color: 'var(--chart-disk)' },
+                  { key: 'diskWrite', label: 'Write', color: 'var(--chart-mem)' },
+                ]} />
+            </ChartPanel>
+          )}
         </>
       )}
 
@@ -248,8 +249,8 @@ export default function SystemMetrics({ samples, latest, error }) {
       {showHistory && disks.length > 0 && (
         <div className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3 space-y-2">
           <div className="text-xs text-slate-500 dark:text-slate-400">Disks</div>
-          {disks.map((d) => (
-            <div key={d.mountpoint} className="text-xs">
+          {disks.map((d, i) => (
+            <div key={`${d.mountpoint}-${i}`} className="text-xs">
               <div className="flex justify-between gap-2 mb-1">
                 <span className="truncate">{d.mountpoint}</span>
                 <span className="font-semibold tabular-nums whitespace-nowrap">
@@ -257,7 +258,7 @@ export default function SystemMetrics({ samples, latest, error }) {
                 </span>
               </div>
               <div className="h-2 rounded bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                <div className="h-full rounded" style={{ width: `${Math.min(d.percent ?? 0, 100)}%`, backgroundColor: 'var(--chart-disk)' }} />
+                <div className="h-full rounded" style={{ width: `${Number.isFinite(d.percent) ? Math.min(d.percent, 100) : 0}%`, backgroundColor: 'var(--chart-disk)' }} />
               </div>
             </div>
           ))}
