@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { safeStorage } from '../services/storage';
 import {
   CARD_GAP, DEFAULT_LAYOUT, computeCardBoxes, resizeCard, toggleExpanded, loadLayout, saveLayout,
 } from '../services/cardLayout';
@@ -21,7 +22,7 @@ const ARROWS = {
 export default function ResizableCards({ metrics, processes }) {
   const containerRef = useRef(null);
   const dragRef = useRef(null); // { card, startLayout, startX, startY } while dragging
-  const [layout, setLayout] = useState(() => loadLayout(localStorage));
+  const [layout, setLayout] = useState(() => loadLayout(safeStorage()));
   const [containerWidth, setContainerWidth] = useState(0);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export default function ResizableCards({ metrics, processes }) {
 
   const update = (next, { save }) => {
     setLayout(next);
-    if (save) saveLayout(localStorage, next);
+    if (save) saveLayout(safeStorage(), next);
   };
 
   const onPointerDown = (card) => (e) => {
@@ -50,7 +51,7 @@ export default function ResizableCards({ metrics, processes }) {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
-    saveLayout(localStorage, drag.latest);
+    saveLayout(safeStorage(), drag.latest);
   };
 
   const onPointerMove = (e) => {

@@ -9,7 +9,7 @@ function Bar({ label, value, percent, color, thin = false }) {
         <span className="font-semibold tabular-nums whitespace-nowrap">{value}</span>
       </div>
       <div className={`${thin ? 'h-1.5' : 'h-2.5'} rounded bg-slate-200 dark:bg-slate-700 overflow-hidden`}>
-        <div className="h-full rounded" style={{ width: `${Math.min(Math.max(percent ?? 0, 0), 100)}%`, backgroundColor: color }} />
+        <div className="h-full rounded" style={{ width: `${Number.isFinite(percent) ? Math.min(Math.max(percent, 0), 100) : 0}%`, backgroundColor: color }} />
       </div>
     </div>
   );
@@ -62,12 +62,12 @@ export default function BarsView({ cur, cores, memory, swap, disks }) {
       {disks.length > 0 && (
         <Panel title="Disks">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-x-4 gap-y-2">
-            {disks.map((d) => (
+            {disks.map((d, i) => (
               <Bar
-                key={d.mountpoint}
+                key={`${d.mountpoint}-${i}`}
                 label={d.mountpoint}
                 value={`${formatBytes(d.used)} / ${formatBytes(d.total)} (${formatPercent(d.percent)})`}
-                percent={d.percent}
+                percent={Number.isFinite(d.percent) ? d.percent : 0}
                 color="var(--chart-disk)"
               />
             ))}
