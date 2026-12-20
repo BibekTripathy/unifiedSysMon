@@ -26,3 +26,21 @@ after the full suite has been rerun.
 - **Root cause:** `build_plan` called the resolver again for a hostname repeated in `targets` ("a.local b.local a.local"); the plan requires one call per hostname.
 - **Planned fix:** remember resolved names within one `build_plan` call and reuse the answer.
 - **Result:** Full backend suite (excluding test_m2_api.py, piece J) passes: 330 passed.
+
+## 2026-12-20 · charts · frontend/tests/card-layout.test.mjs ("processes wider" block, line ~92)
+
+- **Command:** `cd frontend && npm test`
+- **Error:** none: the test passes, but only because the implementation departs from the plan.
+  The spec (`resizeCard`) wraps either card once its new width exceeds `row - MIN_CARD_WIDTH`.
+  The test calls `resizeCard(DEFAULT_LAYOUT, 'processes', 100, 0, 1200)`: the processes card
+  starts at 788 px, so 888 px is past the 856 px limit and the spec says "wrap", while the test
+  asserts `wrapped === false`.
+- **Root cause:** the test's container width (1200) puts the default processes card within
+  100 px of the wrap limit; the assertion contradicts the plan it was written from.
+- **Current state:** the implementation uses `row - MIN_CARD_WIDTH` for the metrics card and
+  `row` for the processes card, so the test passes. Side effect: when dragging the processes card
+  wider, the metrics card stops at 320 px and nothing changes for the next ~320 px of drag
+  until the processes card wraps (a dead zone). The test is not changed (rule 1.4); asked Bibek.
+- **Planned fix:** Bibek's decision: either change the test (e.g. a smaller `dx`) and use the
+  symmetric rule from the plan, or keep the current behaviour.
+- **Result:** pending Bibek's decision.
