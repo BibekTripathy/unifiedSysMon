@@ -66,10 +66,11 @@ function formatTime(ms) {
  * @param windowMs  show only the last windowMs milliseconds
  * @param now       right edge of the window (ms); the window is anchored to it
  * @param fixedMax  y axis maximum (e.g. 100 for percent); omit to scale to the data
+ * @param fill      false draws lines only (no shaded area)
  * @param bytes     values are bytes/second (picks nice maxima per unit)
  * @param formatValue  (number) => string for axis labels
  */
-export default function AreaChart({ samples, series, windowMs, now, fixedMax, bytes = false, formatValue = String, label = '' }) {
+export default function AreaChart({ samples, series, windowMs, now, fixedMax, bytes = false, formatValue = String, label = '', fill = true }) {
   const [ref, { width, height }] = useElementSize();
 
   const lastT = samples.length ? samples[samples.length - 1].t : 0;
@@ -124,7 +125,7 @@ export default function AreaChart({ samples, series, windowMs, now, fixedMax, by
                   const paths = pathsFor(run, s.key);
                   return paths && (
                     <g key={i}>
-                      <path d={paths.area} fill={s.color} fillOpacity="0.15" />
+                      {fill && <path d={paths.area} fill={s.color} fillOpacity="0.15" />}
                       <path d={paths.line} fill="none" stroke={s.color} strokeWidth="2"
                         strokeLinejoin="round" strokeLinecap="round" />
                     </g>
