@@ -12,7 +12,7 @@ const ARROWS = {
 
 /**
  * Two cards that resize from a corner grip. The other card fills what is left of the
- * row and always has the same height; when it no longer fits it wraps below.
+ * row; each card keeps its own height. When the other card no longer fits it wraps below.
  * All the maths lives in services/cardLayout.js; this component wires events to it.
  *
  * @param metrics    content of the left card
@@ -103,7 +103,7 @@ export default function ResizableCards({ metrics, processes }) {
 
       <div
         ref={containerRef}
-        className={`flex ${boxes.stacked ? 'flex-col' : 'flex-row'}`}
+        className={`flex ${boxes.stacked ? 'flex-col' : 'flex-row items-start'}`}
         style={{ gap: CARD_GAP }}
       >
         {containerWidth > 0 && names.map((card) => (
