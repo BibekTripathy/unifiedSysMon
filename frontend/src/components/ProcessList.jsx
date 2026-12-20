@@ -127,7 +127,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto p-4">
+      <div className="flex-1 min-h-0 overflow-auto thin-scroll p-4">
         {viewMode === 'list' ? (
           <div className="w-full overflow-x-auto">
             <table className="w-full table-fixed text-left text-sm whitespace-nowrap">
