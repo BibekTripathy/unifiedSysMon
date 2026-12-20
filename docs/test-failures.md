@@ -58,3 +58,15 @@ after the full suite has been rerun.
   The test file was updated to match before the implementation; new pure helpers are covered by the
   new file `frontend/tests/chart-views.test.mjs`.
 - **Result:** `card-layout.test.mjs` and `chart-views.test.mjs` pass after b51807e (per-card heights, symmetric wrap) and a5837f6 (chart helpers); full frontend suite 8/8 files passed (merge b78c90e, rechecked at aa81e70).
+
+## 2026-12-20 · charts (heatmap removed) · frontend/tests/chart-views.test.mjs (authorised change)
+
+- **Command:** `cd frontend && npm test`
+- **Error:** none: this is an owner-approved change to a frozen test, not a failure.
+- **Root cause:** Bibek (owner) decided in chat: "remove heatmap, i feel its unnecessary and not user friendly".
+- **Planned fix:** removed the `deriveCores`, `bucketCores` and `heatLevel` checks and their imports;
+  `CHART_TYPES` is now `['area', 'line', 'bars', 'donuts']`; the `saveChartType(s, 'heatmap', ...)`
+  round-trip now uses `'donuts'`. Added: a stored `'heatmap'` loads as `'area'`, and `saveChartType`
+  ignores `'heatmap'` (writes nothing). The rest (constants, load/save edge cases, `donutDash`) is unchanged.
+  The implementation (`heatmap.js`, `deriveCores`, the heatmap chart type) is removed afterwards.
+- **Result:** pending implementation.
