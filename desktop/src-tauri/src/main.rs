@@ -18,6 +18,10 @@
 //! server on the LAN as mixed content, so routing them here is what makes the
 //! "add a server" feature work in the packaged app.
 
+mod http_guard;
+#[cfg(test)]
+mod http_guard_tests;
+
 use std::collections::HashMap;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +33,8 @@ use tauri::{Manager, RunEvent, State};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::Notify;
+
+use http_guard::{check_method, check_target, MAX_RESPONSE_BYTES};
 
 /// What the UI needs in order to talk to the backend running on this machine.
 #[derive(Clone, Serialize)]
@@ -108,22 +114,21 @@ struct HttpResponse {
     body: String,
 }
 
-/// Perform one HTTP request on the UI's behalf.
+/// Perform one HTTP request on the UI's behalf. Only unifiedSysMon API calls are
+/// allowed (see `http_guard`), so a compromised page cannot use this as a proxy.
 #[tauri::command]
 async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
+    let url = check_target(&req.url)?;
+    let method = check_method(req.method.as_deref().unwrap_or("GET"))?;
+
+    // Never follow redirects: a server could otherwise bounce us to another address.
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())?;
 
-    let method = req
-        .method
-        .as_deref()
-        .unwrap_or("GET")
-        .parse::<reqwest::Method>()
-        .map_err(|_| "Unsupported HTTP method".to_string())?;
-
-    let mut builder = client.request(method, &req.url);
+    let mut builder = client.request(method, url);
     for (name, value) in &req.headers {
         builder = builder.header(name, value);
     }
@@ -131,7 +136,7 @@ async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
         builder = builder.body(body);
     }
 
-    let res = builder.send().await.map_err(|e| {
+    let mut res = builder.send().await.map_err(|e| {
         if e.is_timeout() {
             "The server took too long to answer.".to_string()
         } else if e.is_connect() {
@@ -142,7 +147,16 @@ async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
     })?;
 
     let status = res.status().as_u16();
-    let body = res.text().await.unwrap_or_default();
+
+    // Read the body in pieces so an oversized response is cut off, not buffered.
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+        if bytes.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err("The server's response was too large.".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8_lossy(&bytes).into_owned();
     Ok(HttpResponse { status, body })
 }
 
