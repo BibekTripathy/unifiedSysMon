@@ -62,13 +62,16 @@ probes) and `--no-color`.
 - At most 256 target entries (hostnames, addresses or CIDRs), `targets` up to 4096
   characters and `ports` up to 1024 characters (422 beyond that).
 - Concurrency 1-500, timeout 50-5000 ms.
-- Two scans running at once and the last 20 kept, per server; jobs are per user.
+- Running scans are limited to 2 per user and 8 per server (the last 20 kept); jobs are per user.
+  The limits are set with `UNIFIEDSYSMON_NETSCAN_MAX_JOBS_PER_USER` and `UNIFIEDSYSMON_NETSCAN_MAX_JOBS`.
 - Private, loopback, carrier-grade NAT and IPv6 unique-local addresses are scanned by
   default. Public addresses only when the server runs with
   `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC=1`.
 - Link-local addresses (including the cloud metadata address 169.254.169.254),
   multicast, unspecified and broadcast addresses are never scanned, even with that flag.
-- A hostname is resolved once and every address it returns is checked and scanned.
+- A hostname is resolved once and every address it returns is checked and scanned. All
+  lookups of one request share a 10 second deadline (`UNIFIEDSYSMON_NETSCAN_LOOKUP_DEADLINE`);
+  if it passes, the request is refused with 422 and no scan starts.
 - On Windows a refused connection is retried for about 2 seconds, so short timeouts can
   show closed ports as "filtered".
 
@@ -76,7 +79,7 @@ probes) and `--no-color`.
 
 | Request | Does |
 | --- | --- |
-| `POST /api/netscan` | start a scan (`targets`, `ports`, `concurrency`, `timeout_ms`, `banner`); 202, 403 for a refused address, 422 for bad input or too large, 429 when two scans already run |
+| `POST /api/netscan` | start a scan (`targets`, `ports`, `concurrency`, `timeout_ms`, `banner`); 202, 403 for a refused address, 422 for bad input or too large, 429 when you already run your limit of scans or the server runs its limit |
 | `GET /api/netscan` | list your scans |
 | `GET /api/netscan/{id}` | progress and open ports; `?include=all` adds every probe |
 | `DELETE /api/netscan/{id}` | cancel a running scan |
@@ -245,6 +248,9 @@ Both the container and the binary read:
 | `UNIFIEDSYSMON_SETUP_CODE` | generated at each start | code needed to create the first account; printed in the server log |
 | `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters) |
 | `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC` | unset | set to `1` to let the network scan probe public addresses |
+| `UNIFIEDSYSMON_NETSCAN_MAX_JOBS_PER_USER` | `2` | most network scans one user can have running (whole number, at least 1) |
+| `UNIFIEDSYSMON_NETSCAN_MAX_JOBS` | `8` | most network scans running on the server at once (whole number, at least 1) |
+| `UNIFIEDSYSMON_NETSCAN_LOOKUP_DEADLINE` | `10` | seconds all hostname lookups of one scan request may take before it is refused with 422 (above 0, at most 300; anything else uses 10) |
 
 The app was called portScanner before 2.2.0. The old `PORTSCANNER_*` names are still
 read, and an existing `portScanner` data folder is moved to the new location on first

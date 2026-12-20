@@ -13,14 +13,15 @@ import uuid
 from modules import netscan
 from utils.logger import logger
 
-MAX_RUNNING_JOBS = 2
+DEFAULT_MAX_JOBS_PER_USER = 2
+DEFAULT_MAX_JOBS = 8
 MAX_KEPT_JOBS = 20
 
 _JOIN_TIMEOUT_SECONDS = 5
 
 
 class TooManyJobs(Exception):
-    """Raised when MAX_RUNNING_JOBS scans are already running (the API answers 429)."""
+    """Raised when a per-user or server-wide running-scan limit is reached (the API answers 429)."""
 
 
 class _Job:
@@ -102,12 +103,18 @@ class JobManager:
 
     # ---- jobs -------------------------------------------------------------
 
-    def start(self, owner_id, plan, targets, ports, concurrency, timeout_ms, banner):
-        """Register a job and start scanning. Raises TooManyJobs at the running limit."""
+    def start(self, owner_id, plan, targets, ports, concurrency, timeout_ms, banner, *,
+              max_per_user=DEFAULT_MAX_JOBS_PER_USER, max_total=DEFAULT_MAX_JOBS):
+        """Register a job and start scanning. Raises TooManyJobs at either running limit."""
         with self._lock:
-            running = sum(1 for j in self._jobs.values() if j.state == "running")
-            if running >= MAX_RUNNING_JOBS:
-                raise TooManyJobs()
+            running = [j for j in self._jobs.values() if j.state == "running"]
+            mine = sum(1 for j in running if j.owner_id == owner_id)
+            if mine >= max_per_user:
+                raise TooManyJobs(f"You already have {mine} scans running. "
+                                  "Cancel one or wait for it to finish.")
+            if len(running) >= max_total:
+                raise TooManyJobs(f"The server is already running {len(running)} scans, "
+                                  "its limit. Try again when one finishes.")
             job = _Job(owner_id, plan, targets, ports, concurrency, timeout_ms, banner)
             self._jobs[job.id] = job
             self._drop_old_jobs()

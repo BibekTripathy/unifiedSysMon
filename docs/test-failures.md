@@ -86,3 +86,11 @@ after the full suite has been rerun.
   ignores `'heatmap'` (writes nothing). The rest (constants, load/save edge cases, `donutDash`) is unchanged.
   The implementation (`heatmap.js`, `deriveCores`, the heatmap chart type) is removed afterwards.
 - **Result:** heatmap code removed (`heatmap.js`, `CoreHeatmap.jsx`, `useElementSize.js`, `deriveCores`, the Heatmap button); full frontend suite 8/8 files passed.
+
+## 2026-12-20 · audit-fixes-2 (netscan item 1 follow-up) · backend/tests/scanlimits/test_literal_host_limit.py
+
+- **Command:** `cd backend && python -m pytest tests/scanlimits/test_literal_host_limit.py -q`
+- **Error:** 3 failed, 2 passed. `test_literals_over_limit_fail_before_lookup_with_slow_name_last` and `..._slow_name_first` raise `LookupTimeout` after about 5 s instead of `ScanTooLarge`; `test_resolver_not_called_when_literals_exceed_limit` calls the resolver for `a.example.test` before raising `ScanTooLarge`.
+- **Root cause:** `build_plan` expands every IP literal and CIDR in its first pass but only checks the total against `MAX_HOSTS` in the final assembly loop, after the hostname lookups. Literals over the limit therefore wait for DNS first.
+- **Planned fix:** in the first pass keep a running set of distinct literal addresses and raise `ScanTooLarge` as soon as it exceeds `MAX_HOSTS`, before any lookup. Also clamp `lookup_deadline` to `MAX_LOOKUP_DEADLINE_SECONDS` inside `build_plan` so a direct call with `inf` cannot raise `OverflowError`.
+- **Result:** all 5 tests in `test_literal_host_limit.py` pass after the fix; full backend suite 505 passed.

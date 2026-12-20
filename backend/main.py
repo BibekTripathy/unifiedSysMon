@@ -25,7 +25,8 @@ from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter
 from modules import netscan
-from modules.netscan_jobs import job_manager, TooManyJobs
+from modules.netscan_jobs import (job_manager, TooManyJobs,
+                                  DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
 from utils.logger import logger, uvicorn_log_config
 import models
 import auth
@@ -492,15 +493,31 @@ class NetscanRequest(BaseModel):
     banner: bool = False
 
 
+def _env_number(name, default, cast, maximum=None):
+    """A setting read per request; missing, invalid, not above 0 or above `maximum` gives the default."""
+    try:
+        value = cast(settings.env(name))
+    except (TypeError, ValueError):
+        return default
+    # Comparisons with NaN are false, so NaN falls through to the default too.
+    if value > 0 and (maximum is None or value <= maximum):
+        return value
+    return default
+
+
 # These handlers are plain `def`, so FastAPI runs them in a worker thread: the blocking
 # DNS lookup while planning cannot stall the event loop.
 @app.post("/api/netscan", status_code=202)
 def start_netscan(req: NetscanRequest, current_user=Depends(get_current_user)):
     # Read per request so the setting can change without a restart.
     allow_public = settings.env("NETSCAN_ALLOW_PUBLIC") == "1"
+    lookup_deadline = _env_number("NETSCAN_LOOKUP_DEADLINE",
+                                  netscan.DEFAULT_LOOKUP_DEADLINE_SECONDS, float,
+                                  netscan.MAX_LOOKUP_DEADLINE_SECONDS)
     try:
         plan = netscan.build_plan(req.targets, req.ports,
-                                  resolver=job_manager.resolver, allow_public=allow_public)
+                                  resolver=job_manager.resolver, allow_public=allow_public,
+                                  lookup_deadline=lookup_deadline)
     except netscan.TargetNotAllowed as exc:
         raise HTTPException(
             status_code=403,
@@ -508,12 +525,14 @@ def start_netscan(req: NetscanRequest, current_user=Depends(get_current_user)):
         )
     except netscan.NetscanError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    max_per_user = _env_number("NETSCAN_MAX_JOBS_PER_USER", DEFAULT_MAX_JOBS_PER_USER, int)
+    max_total = _env_number("NETSCAN_MAX_JOBS", DEFAULT_MAX_JOBS, int)
     try:
         data = job_manager.start(current_user.id, plan, req.targets, req.ports,
-                                 req.concurrency, req.timeout_ms, req.banner)
-    except TooManyJobs:
-        raise HTTPException(status_code=429, detail="Too many scans are running. "
-                                                    "Cancel one or wait for it to finish.")
+                                 req.concurrency, req.timeout_ms, req.banner,
+                                 max_per_user=max_per_user, max_total=max_total)
+    except TooManyJobs as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
     return {"status": "success", "data": data}
 
 

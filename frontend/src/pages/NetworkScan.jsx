@@ -47,7 +47,8 @@ function describeError(err, starting = false) {
     return err.message || 'The server refused to scan this target.';
   }
   if (err.status === 429) {
-    return 'Two scans are already running on this server. Wait for one to finish or cancel it, then try again.';
+    // The server's detail says which limit was hit (yours or the server's); older servers send a generic one.
+    return err.message || 'Too many scans are running. Wait for one to finish or cancel one, then try again.';
   }
   return err.message || 'The request failed.';
 }

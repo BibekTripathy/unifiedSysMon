@@ -1,5 +1,6 @@
 """Concurrent TCP connect scanner: target parsing, safety checks and the probe engine."""
 import asyncio
+import concurrent.futures
 import errno
 import functools
 import ipaddress
@@ -23,10 +24,18 @@ MAX_TIMEOUT_MS = 5000
 DEFAULT_TIMEOUT_MS = 800
 GLOBAL_CONNECTION_LIMIT = 512
 BANNER_BYTES = 256
+DEFAULT_LOOKUP_DEADLINE_SECONDS = 10
+MAX_LOOKUP_DEADLINE_SECONDS = 300
+MAX_LOOKUP_THREADS = 8
+MAX_NAMES_IN_MESSAGE = 5
 
 
 class NetscanError(ValueError):
     """Base class for every scan request problem."""
+
+
+class LookupTimeout(NetscanError):
+    """Hostname lookups did not all finish within the total deadline."""
 
 
 class InvalidTarget(NetscanError):
@@ -212,7 +221,53 @@ def _cidr_hosts(entry: str):
     return [str(h) for h in network.hosts()]
 
 
-def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = False) -> ScanPlan:
+def _is_ip(entry: str) -> bool:
+    try:
+        ipaddress.ip_address(entry)
+        return True
+    except ValueError:
+        return False
+
+
+def _lookup_all(names: list[str], resolve, deadline_seconds: float) -> dict:
+    """Resolve every name at once under ONE shared deadline.
+
+    Returns name -> addresses, or name -> the OSError the resolver raised. Raises
+    LookupTimeout if any name is still unresolved when the deadline passes.
+    """
+    if not names:
+        return {}  # no hostnames: no threads
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(MAX_LOOKUP_THREADS, len(names)))
+    try:
+        futures = {name: pool.submit(resolve, name) for name in names}
+        concurrent.futures.wait(futures.values(), timeout=deadline_seconds)
+        # Decide what is unresolved before shutdown: shutdown cancels the queued futures.
+        stuck = [name for name, future in futures.items() if not future.done()]
+    finally:
+        # Do not wait for stuck lookups: abandon them, their threads end on their own.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    if stuck:
+        shown = ", ".join(repr(n) for n in stuck[:MAX_NAMES_IN_MESSAGE])
+        if len(stuck) > MAX_NAMES_IN_MESSAGE:
+            shown += f" and {len(stuck) - MAX_NAMES_IN_MESSAGE} more"
+        raise LookupTimeout(f"Looking up host names took longer than {deadline_seconds:g} "
+                            f"seconds: {shown}. Use IP addresses instead, or try again.")
+
+    results = {}
+    for name, future in futures.items():
+        error = future.exception()
+        if error is None:
+            results[name] = future.result()
+        elif isinstance(error, OSError):
+            results[name] = error
+        else:
+            raise error
+    return results
+
+
+def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = False,
+               lookup_deadline=None) -> ScanPlan:
     port_list = parse_ports(ports)
     entries = (targets or "").replace(",", " ").split()
     if not entries:
@@ -220,21 +275,42 @@ def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = 
     if len(entries) > MAX_TARGET_ENTRIES:  # before any DNS lookup
         raise ScanTooLarge(f"Too many target entries (limit {MAX_TARGET_ENTRIES})")
     resolve = resolver or _default_resolver
+    if lookup_deadline is None:
+        lookup_deadline = DEFAULT_LOOKUP_DEADLINE_SECONDS
+    # Clamp so a direct call with inf or a huge value cannot overflow concurrent.futures.wait.
+    lookup_deadline = min(lookup_deadline, MAX_LOOKUP_DEADLINE_SECONDS)
 
-    resolved: dict[str, list[str]] = {}  # one resolver call per hostname
-    hosts: dict[str, None] = {}  # dict keeps first-seen order and drops duplicates
+    # Cheap checks first: IP literals and CIDR ranges are parsed, sized and checked against
+    # the address policy before any DNS lookup, so their errors never wait for a resolver.
+    literal_hosts: dict[str, list[str]] = {}
+    literal_addresses: set[str] = set()  # distinct literal hosts so far
     for entry in entries:
         if "/" in entry:
-            found = _cidr_hosts(entry)
+            literal_hosts[entry] = _cidr_hosts(entry)
+        elif _is_ip(entry):
+            literal_hosts[entry] = [str(ipaddress.ip_address(entry))]
         else:
-            try:
-                found = [str(ipaddress.ip_address(entry))]
-            except ValueError:
-                if entry not in resolved:
-                    resolved[entry] = _resolve_name(entry, resolve)
-                found = resolved[entry]
-        for address in found:
+            continue
+        for address in literal_hosts[entry]:
             _check_address(address, allow_public)
+        literal_addresses.update(literal_hosts[entry])
+        # Fail now: slow hostname lookups must not delay a request that is already too big.
+        if len(literal_addresses) > MAX_HOSTS:
+            raise ScanTooLarge(f"Too many hosts (limit {MAX_HOSTS})")
+
+    # One lookup per distinct hostname, all under one deadline.
+    names = list(dict.fromkeys(e for e in entries if e not in literal_hosts))
+    looked_up = _lookup_all(names, resolve, lookup_deadline)
+
+    hosts: dict[str, None] = {}  # dict keeps first-seen order and drops duplicates
+    for entry in entries:
+        if entry in literal_hosts:
+            found = literal_hosts[entry]
+        else:
+            found = _check_resolved(entry, looked_up[entry])
+            for address in found:
+                _check_address(address, allow_public)
+        for address in found:
             hosts[address] = None
         if len(hosts) > MAX_HOSTS:
             raise ScanTooLarge(f"Too many hosts (limit {MAX_HOSTS})")
@@ -244,10 +320,9 @@ def build_plan(targets: str, ports: str, *, resolver=None, allow_public: bool = 
     return ScanPlan(hosts=list(hosts), ports=port_list)
 
 
-def _resolve_name(name: str, resolve) -> list[str]:
-    try:
-        addresses = resolve(name)
-    except OSError:
+def _check_resolved(name: str, addresses) -> list[str]:
+    """Turn a lookup result (or the OSError it raised) into addresses, or InvalidTarget."""
+    if isinstance(addresses, OSError):
         raise InvalidTarget(f"Cannot resolve host: {name!r}")
     addresses = list(dict.fromkeys(addresses or []))
     if not addresses:
