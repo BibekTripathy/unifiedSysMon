@@ -6,6 +6,7 @@ import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
 import { netscanAPI, AuthError } from '../services/api';
 import { progressPercent, sortResults } from '../services/netscan';
+import { noOpenPortsMessage } from '../services/displayText';
 
 const POLL_MS = 1000;
 const MAX_POLL_RETRIES = 5; // failed polls in a row before we give up on the job
@@ -392,7 +393,11 @@ function NetworkScan() {
                 {results.length === 0 && (
                   <tr>
                     <td colSpan={COLUMNS.length} className="py-4 text-slate-500 dark:text-slate-400">
-                      {running ? 'No open ports found yet.' : 'No results to show.'}
+                      {running
+                        ? 'No open ports found yet.'
+                        : job?.state === 'completed' && !showAll
+                          ? noOpenPortsMessage(job)
+                          : 'No results to show.'}
                     </td>
                   </tr>
                 )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { processAPI } from '../services/api';
 import { Search, List, Grid } from 'lucide-react';
+import { friendlyError, normalizeProcess, processLimitNote } from '../services/displayText';
 
 export default function ProcessList({ compact = false, pollingInterval = 3000 }) {
   const [processes, setProcesses] = useState([]);
@@ -12,13 +13,16 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
   // Sorting state: column name, and direction ('desc', 'asc', null)
   const [sortConfig, setSortConfig] = useState({ key: null, direction: null });
 
+  const limit = compact ? 10 : 50;
+
   const fetchProcesses = async () => {
     try {
-      const data = await processAPI.getProcesses(compact ? 10 : 50);
-      setProcesses(data);
+      const data = await processAPI.getProcesses(limit);
+      // The server can send null for fields it could not read.
+      setProcesses(data.map(normalizeProcess));
       setError(null);
     } catch (e) {
-      setError(e.message);
+      setError(friendlyError(e, 'load processes'));
     } finally {
       setLoading(false);
     }
@@ -41,7 +45,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
       await processAPI.killProcess(pid);
       fetchProcesses();
     } catch (e) {
-      alert(`Failed to kill process: ${e.message}`);
+      alert(friendlyError(e, 'stop the process'));
     }
   };
 
@@ -63,9 +67,9 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
   };
 
   let filtered = processes.filter(p => 
-    p.name.toLowerCase().includes(search.toLowerCase()) || 
-    p.username.toLowerCase().includes(search.toLowerCase()) ||
-    p.pid.toString().includes(search)
+    (p.name || '').toLowerCase().includes(search.toLowerCase()) ||
+    (p.username || '').toLowerCase().includes(search.toLowerCase()) ||
+    String(p.pid).includes(search)
   );
 
   if (sortConfig.key) {
@@ -75,7 +79,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
       
       if (typeof aValue === 'string') {
         aValue = aValue.toLowerCase();
-        bValue = bValue.toLowerCase();
+        bValue = String(bValue ?? '').toLowerCase();
       }
       
       if (aValue < bValue) return sortConfig.direction === 'asc' ? -1 : 1;
@@ -87,7 +91,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
   if (error && !processes.length) {
     return (
       <div className="rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 p-6 border border-red-500/20 text-red-400">
-        Failed to load processes: {error}
+        {error}
       </div>
     );
   }
@@ -101,6 +105,9 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
       <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex flex-wrap gap-4 items-center justify-between">
         <h2 className="font-semibold text-slate-800 dark:text-slate-200">
           {compact ? 'Top Processes' : 'Process Explorer'}
+          <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+            {processLimitNote(limit)}
+          </span>
         </h2>
         
         <div className="flex gap-2 items-center flex-1 justify-end">

@@ -6,6 +6,7 @@ import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
 import { scanAPI, AuthError } from '../services/api';
 import { describeScope, scopeRank } from '../services/scope';
+import { friendlyError, hasHiddenOwners, HIDDEN_OWNERS_HINT, scopeDisplayLabel } from '../services/displayText';
 
 // Badge colours per tone, readable in light and dark mode.
 const TONE_CLASSES = {
@@ -16,12 +17,13 @@ const TONE_CLASSES = {
 };
 
 function ScopeBadge({ scope, exposed }) {
-  const { label, tone } = describeScope(scope);
+  // The tone still comes from describeScope; only the words are plainer.
+  const { tone } = describeScope(scope);
   // `exposed` only exists on newer servers; older ones simply omit the hint.
   const title = exposed === true ? 'Reachable from other machines' : exposed === false ? 'Not reachable from other machines' : undefined;
   return (
     <span title={title} className={`px-2 py-1 rounded-full text-xs font-medium border ${TONE_CLASSES[tone]}`}>
-      {label}
+      {scopeDisplayLabel(scope)}
     </span>
   );
 }
@@ -52,7 +54,7 @@ function Dashboard() {
         navigate('/login');
         return;
       }
-      setError(err.message);
+      setError(friendlyError(err, 'scan ports'));
     } finally {
       setLoading(false);
     }
@@ -183,6 +185,10 @@ function Dashboard() {
             <ShieldAlert size={20} />
             <p>{error}</p>
           </div>
+        )}
+
+        {hasHiddenOwners(data) && (
+          <p className="text-sm text-slate-600 dark:text-slate-400 mb-3">{HIDDEN_OWNERS_HINT}</p>
         )}
 
         <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 overflow-hidden">

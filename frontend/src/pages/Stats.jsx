@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { infoAPI } from '../services/api';
+import { dockerTabState, DOCKER_UNAVAILABLE_TITLE } from '../services/displayText';
 import { useNavigate } from 'react-router-dom';
 import SystemMetrics from '../components/SystemMetrics';
 import ProcessList from '../components/ProcessList';
@@ -25,6 +27,16 @@ function Stats() {
   useEffect(() => {
     if (authLost) navigate('/login');
   }, [authLost, navigate]);
+
+  // Ask the server whether Docker is reachable, again when another machine is selected.
+  const [dockerState, setDockerState] = useState('unknown');
+  useEffect(() => {
+    let cancelled = false;
+    infoAPI.getInfo()
+      .then((info) => { if (!cancelled) setDockerState(dockerTabState(info)); })
+      .catch(() => { if (!cancelled) setDockerState('unknown'); });
+    return () => { cancelled = true; };
+  }, [signature]);
 
   return (
     <div className="min-h-screen p-4 md:p-8 transition-colors duration-300 bg-[#87CEEB] dark:bg-[#040d1a] text-black dark:text-white">
@@ -97,7 +109,11 @@ function Stats() {
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
+            // Greyed out but still clickable, so the tab can explain itself.
+            title={tab === 'docker' && dockerState === 'unavailable' ? DOCKER_UNAVAILABLE_TITLE : undefined}
             className={`px-4 py-2 rounded-lg text-sm font-medium capitalize transition-all ${
+              tab === 'docker' && dockerState === 'unavailable' ? 'opacity-50' : ''
+            } ${
               activeTab === tab
                 ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 shadow-sm border border-slate-200 dark:border-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-white/50 dark:hover:bg-slate-800/50 border border-transparent'

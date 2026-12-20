@@ -30,7 +30,7 @@ class ProcessService:
                 pass
         
         # Sort by CPU usage and limit
-        processes.sort(key=lambda x: x.get('cpu_percent', 0), reverse=True)
+        processes.sort(key=lambda x: x.get('cpu_percent') or 0, reverse=True)
         return processes[:limit]
 
     def protected_pids(self):

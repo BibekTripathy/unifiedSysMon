@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { dockerAPI } from '../services/api';
 import { Minus, Maximize2, Minimize2 } from 'lucide-react';
+import {
+  DOCKER_NO_CONTAINERS,
+  DOCKER_UNAVAILABLE_HINT,
+  DOCKER_UNAVAILABLE_TITLE,
+  friendlyError,
+  isDockerUnavailableError,
+} from '../services/displayText';
 
 export default function DockerStatus({ pollingInterval = 5000 }) {
   const [containers, setContainers] = useState([]);
@@ -16,7 +23,8 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
       setContainers(data);
       setError(null);
     } catch (e) {
-      setError(e.message);
+      // Keep the error itself: a 503 gets its own calm note below.
+      setError(e);
     } finally {
       setLoading(false);
     }
@@ -40,7 +48,7 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
       await dockerAPI.controlContainer(id, action);
       fetchContainers();
     } catch (e) {
-      alert(`Failed to ${action}: ${e.message}`);
+      alert(friendlyError(e, `${action} the container`));
     }
   };
 
@@ -53,14 +61,24 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
       const text = await dockerAPI.getLogs(id, 50);
       setLogs({ id, text });
     } catch (e) {
-      setLogs({ id, text: `Error: ${e.message}` });
+      setLogs({ id, text: friendlyError(e, 'load the logs') });
     }
   };
+
+  if (error && isDockerUnavailableError(error)) {
+    // Not a fault: the default setup simply has no Docker access, so keep it neutral.
+    return (
+      <div className="rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-6 text-sm text-slate-700 dark:text-slate-300">
+        <p className="font-semibold mb-1">{DOCKER_UNAVAILABLE_TITLE}</p>
+        <p>{DOCKER_UNAVAILABLE_HINT}</p>
+      </div>
+    );
+  }
 
   if (error) {
     return (
       <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-6 text-red-400 text-sm">
-        Failed to connect to Docker: {error}
+        {friendlyError(error, 'load containers')}
       </div>
     );
   }
@@ -98,7 +116,7 @@ export default function DockerStatus({ pollingInterval = 5000 }) {
             <div className="text-slate-600 dark:text-slate-200 animate-pulse p-4 text-center">Loading…</div>
           ) : containers.length === 0 ? (
             <div className="text-slate-600 dark:text-slate-200 text-sm text-center py-8">
-              No Docker containers found. Is Docker running?
+              {DOCKER_NO_CONTAINERS}
             </div>
           ) : (
             <div className="space-y-3 pb-2">

@@ -204,6 +204,7 @@ class JobManager:
             "timeout_ms": job.timeout_ms,
             "banner": job.banner,
             "progress": {"done": job.done, "total": job.plan.total},
+            "host_count": len(job.plan.hosts),
             "counts": dict(job.counts),
             "started_at": job.started_at,
             "finished_at": job.finished_at,
