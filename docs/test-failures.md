@@ -43,4 +43,18 @@ after the full suite has been rerun.
   until the processes card wraps (a dead zone). The test is not changed (rule 1.4); asked Bibek.
 - **Planned fix:** Bibek's decision: either change the test (e.g. a smaller `dx`) and use the
   symmetric rule from the plan, or keep the current behaviour.
-- **Result:** pending Bibek's decision.
+- **Result:** Bibek chose to change the test and use the symmetric rule (round 2, 2026-12-20). `card-layout.test.mjs` now uses a smaller `dx` for the "processes wider" check and asserts the same wrap rule for both cards.
+
+## 2026-12-20 · charts (round 2) · frontend/tests/card-layout.test.mjs (authorised change)
+
+- **Command:** `cd frontend && npm test`
+- **Error:** none: this is an owner-approved change to a frozen test, not a failure.
+- **Root cause:** Bibek (owner) decided in chat that each Overview card keeps its own height
+  (only widths are linked), and answered "Yes, change both" to the question whether the frozen
+  card-layout tests may be changed for per-card heights and to use one wrap rule for both cards.
+- **Planned fix:** the layout shape becomes `{ metricsShare, metricsHeight, processesHeight, wrapped, top }`;
+  `resizeCard` changes only the resized card's height; the wrap rule is symmetric
+  (`newWidth > row - MIN_CARD_WIDTH`); `loadLayout` migrates a saved single `height` to both cards.
+  The test file was updated to match before the implementation; new pure helpers are covered by the
+  new file `frontend/tests/chart-views.test.mjs`.
+- **Result:** pending: the implementation must make both files pass.
