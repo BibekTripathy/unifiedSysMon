@@ -19,6 +19,9 @@ function Login() {
   // null while we are still asking the server. Registration is only open on an
   // instance that has no accounts yet, so there is no point offering it otherwise.
   const [registrationOpen, setRegistrationOpen] = useState(null);
+  // New servers ask for a one-time code from their logs; older ones never send this.
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [setupCode, setSetupCode] = useState('');
   const navigate = useNavigate();
 
   const { active } = useConnections();
@@ -26,10 +29,14 @@ function Login() {
   useEffect(() => {
     let cancelled = false;
     setRegistrationOpen(null);
+    setSetupRequired(false);
     infoAPI
       .getInfo()
       .then((info) => {
-        if (!cancelled) setRegistrationOpen(!!info.registration_open);
+        if (!cancelled) {
+          setRegistrationOpen(!!info.registration_open);
+          setSetupRequired(info.setup_required === true);
+        }
       })
       .catch(() => {
         // Unreachable, or an older server that does not report this. Leave the
@@ -48,7 +55,10 @@ function Login() {
     setLoading(true);
 
     try {
-      const data = await authAPI.login(active.url, username, password, { register: isRegistering });
+      const data = await authAPI.login(active.url, username, password, {
+        register: isRegistering,
+        setupCode: isRegistering && setupRequired ? setupCode.trim() : undefined,
+      });
 
       if (isRegistering) {
         setIsRegistering(false);
@@ -131,6 +141,24 @@ function Login() {
               />
             </div>
           </div>
+
+          {isRegistering && setupRequired && (
+            <div>
+              <label className="block text-sm font-medium mb-1">Setup code</label>
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value.toUpperCase())}
+                className="w-full p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-400"
+                placeholder="ABCD-EFGH"
+              />
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+                The code is printed in the server's logs on first start (for example, docker logs &lt;container&gt;).
+              </p>
+            </div>
+          )}
 
           <button
             type="submit"
