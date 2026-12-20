@@ -61,11 +61,46 @@ def _default_data_dir() -> Path:
     return current
 
 
+def make_private(path: Path) -> None:
+    """Directory -> 0700, regular file -> 0600. Missing paths and symlinks are skipped."""
+    if os.name != "posix" or path.is_symlink():
+        return
+    if path.is_dir():
+        path.chmod(0o700)
+    elif path.is_file():
+        path.chmod(0o600)
+
+
+# Files in the data folder that are ours. The folder can be shared (e.g. ~), so other
+# files are left alone. portscanner.db is the pre-rename database name.
+_OWN_FILE_PREFIXES = ("unifiedsysmon.db", "portscanner.db", "secret.key")
+
+
+def secure_data_dir(data_dir: Path) -> None:
+    """Create the data and log folders (0700) and make our own files in them owner-only.
+
+    In data_dir only the database (and its journal/wal/shm files) and secret.key are
+    tightened. Everything in logs/ is ours, so all of it is tightened.
+    """
+    log_dir = data_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    make_private(data_dir)
+    make_private(log_dir)
+    for entry in data_dir.iterdir():
+        if entry.name.startswith(_OWN_FILE_PREFIXES):
+            make_private(entry)
+    for entry in log_dir.iterdir():
+        make_private(entry)
+
+
+# Files the server creates from now on (database, journal, logs) are owner-only.
+if os.name == "posix":
+    os.umask(0o077)
+
 DATA_DIR = Path(env("DATA_DIR") or _default_data_dir())
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+secure_data_dir(DATA_DIR)
 
 LOG_DIR = DATA_DIR / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 DB_PATH = DATA_DIR / "unifiedsysmon.db"
 
@@ -84,6 +119,9 @@ if _legacy_db.is_file() and not DB_PATH.exists():
         shutil.copy2(_legacy_db, DB_PATH)
     except OSError:
         pass
+
+# copy2 keeps the old (looser) mode, and a renamed database keeps its own; fix both.
+make_private(DB_PATH)
 
 
 def load_or_create_secret_key(data_dir: Path) -> str:
