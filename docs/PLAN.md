@@ -414,3 +414,81 @@ thread that runs its own asyncio event loop; the thread starts on the first job.
    simulated latency (labelled as simulated), takes an optional target address, and prints
    a table; `docs/benchmark.md` has measured numbers with the machine described; README
    has the feature, its limits and a short benchmark table.
+
+## Audit 2, batch 1: first run
+
+Source: `AUDIT_REPORT_2.md` (quick wins 1–3 and 14, section 8 batch 1). Frontend only; no
+backend or API change.
+
+### Subtasks and file ownership
+
+| # | Piece | Agent | Owns |
+|---|---|---|---|
+| T | Tests | sonnet (test) | `frontend/tests/first-run.test.mjs` (new) |
+| I | Implementation | sonnet | `frontend/src/services/firstRun.js` (new), `frontend/src/services/runtime.js`, `frontend/src/services/connections.js`, `frontend/src/pages/Login.jsx`, `frontend/src/pages/Home.jsx`, `frontend/src/pages/Servers.jsx`, `frontend/src/App.jsx` |
+
+### Interfaces the tests use
+
+**`frontend/src/services/firstRun.js` (new, no imports from React or the DOM)**
+
+- `MIN_PASSWORD_LENGTH = 8` (same as the backend's `main.MIN_PASSWORD_LENGTH`).
+- `SLOW_START_MS = 10000`.
+- `SETUP_CODE_HINT`: a string that contains `console` and `docker logs system-monitor`.
+- `DESKTOP_LOG_HINT`: a string that contains `unifiedSysMon` (where the desktop logs are).
+- `hasInjectedToken(target) -> boolean`: true when `target.token` is a non-empty string
+  (only the desktop's own machine has one). False for `null`/`undefined`.
+- `initialLoginMode(info, target) -> 'register' | 'login'`: `'register'` only when
+  `info.registration_open === true` and `!hasInjectedToken(target)`; `'login'` otherwise,
+  including when `info` is `null`/`undefined` or lacks the field (older servers).
+- `canOfferRegistration(registrationOpen, target) -> boolean`: `registrationOpen` is
+  `true`, `false` or `null` (still loading). True only when `registrationOpen === true` and
+  `!hasInjectedToken(target)`.
+- `canLogOut(target) -> boolean`: false for `null`/`undefined` and when
+  `hasInjectedToken(target)`; true otherwise.
+- `bootMessage(elapsedMs) -> string`: `'Starting monitor…'` when `elapsedMs < SLOW_START_MS`,
+  otherwise `'Still starting. The first launch can take up to a minute.'`
+- `async registerAndLogIn(api, targetUrl, { username, password, setupCode }) -> data`:
+  calls `api.login(targetUrl, username, password, { register: true, setupCode })`, then
+  `api.login(targetUrl, username, password, { register: false })`, and returns the second
+  call's result. If the first call throws, the error propagates and the second call is not
+  made. If the second call throws, it throws an `Error` with the same `message` and a
+  property `accountCreated === true`.
+
+**`frontend/src/services/runtime.js`**
+
+- `getLocalBackend()` keeps its behaviour (`{url, token}` or `null`).
+- `getLocalBackendError() -> string | null` (new): the reason the last `getLocalBackend()`
+  call failed in the desktop app (the rejected value if it is a string, else its
+  `message`), or `null` after a successful call.
+
+**`frontend/src/services/connections.js`**
+
+- In the desktop app (`window.__TAURI__.core.invoke('local_backend')` present), the local
+  target gets a new field `error`: the `getLocalBackendError()` text when the backend did
+  not come up (`available: false`), `null` when it did.
+- Calling `initConnections()` again re-asks the shell (this is the "Try again" button): a
+  later successful `invoke` makes the local target `available: true`, `error: null`, with
+  the new `url` and `token`.
+
+### Acceptance criteria
+
+1. A fresh server (`registration_open: true`) opens Login in register mode, titled
+   "Create the first account"; a server with accounts opens in login mode.
+2. Registering logs in straight away and goes to `/home`. If that login fails, the form
+   switches to login mode with the notice "Account created. Log in below."
+3. Register mode shows `SETUP_CODE_HINT` under the setup-code field and enforces
+   `MIN_PASSWORD_LENGTH` with `minLength` and a short hint.
+4. The desktop's own machine never offers registration (link hidden) and Home hides Logout
+   for it.
+5. The boot screen switches to the slow-start text after `SLOW_START_MS`.
+6. When the desktop backend did not start, Servers shows the reason, `DESKTOP_LOG_HINT`
+   and a "Try again" button that calls `initConnections()`.
+7. `frontend/tests/first-run.test.mjs` fails on the old code and passes after; every
+   existing frontend test, `npm run lint` and `npm run build` still pass.
+
+### Test notes
+
+Plain node like the other frontend tests (`node --import ./tests/register-loader.mjs`):
+stub `globalThis.localStorage`, set `globalThis.window = globalThis`, and fake the shell
+with `globalThis.__TAURI__ = { core: { invoke } }` before importing `connections.js`. The
+fake `api` for `registerAndLogIn` records its calls. No React rendering.
