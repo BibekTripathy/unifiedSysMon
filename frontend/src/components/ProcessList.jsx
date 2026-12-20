@@ -97,7 +97,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
   }
 
   return (
-    <div className={`rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col ${compact ? 'h-full' : 'h-[80vh]'}`}>
+    <div className={`rounded-xl bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col ${compact ? 'h-full min-h-0' : 'h-[80vh]'}`}>
       <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex flex-wrap gap-4 items-center justify-between">
         <h2 className="font-semibold text-slate-800 dark:text-slate-200">
           {compact ? 'Top Processes' : 'Process Explorer'}
@@ -127,7 +127,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-4">
+      <div className="flex-1 min-h-0 overflow-auto p-4">
         {viewMode === 'list' ? (
           <div className="w-full overflow-x-auto">
             <table className="w-full table-fixed text-left text-sm whitespace-nowrap">
