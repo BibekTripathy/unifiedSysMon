@@ -130,41 +130,15 @@ Your database, generated signing key and logs live in:
 
 ## 🐳 Deploy on a server
 
-```yaml
-services:
-  system-monitor:
-    image: ghcr.io/bibektripathy/unifiedsysmon:latest
-    container_name: system-monitor
-    restart: unless-stopped
-    # To report on the HOST rather than on the container:
-    #   network_mode: host  -> the host's real listening ports and network counters.
-    #                          Ports are not published; the app listens on the host's
-    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
-    #   pid: host           -> the host's processes.
-    #   privileged          -> read details of, and kill, other users' processes.
-    # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
-    network_mode: host
-    pid: "host"
-    privileged: true
-    environment:
-      # Set this to a long random string. If you leave it out, a key is generated into
-      # the /data volume on first run, which is fine as long as that volume persists.
-      # UNIFIEDSYSMON_SECRET_KEY: "change-me"
-      UNIFIEDSYSMON_DATA_DIR: /data
-      # UNIFIEDSYSMON_PORT: "8000"
-    volumes:
-      # Accounts, signing key and logs. Keep this, or everyone has to register again.
-      - monitor-data:/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+Use the `docker-compose.yml` from this repository:
 
-volumes:
-  monitor-data:
+```bash
+docker compose up -d
 ```
 
-The container uses host networking, so nothing is published with `ports:`: the app
-listens directly on the host's port 8000. To change it, set `UNIFIEDSYSMON_PORT` in
-`environment:`. Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
-the desktop app under **Servers → Add a server**. Creating the
+Then either open `http://<your-server-ip>:8000` in a browser, or add that address in
+the desktop app under **Servers → Add a server**. To change the port, set
+`UNIFIEDSYSMON_PORT` in `environment:` and the `ports:` mapping to match. Creating the
 first account needs a one-time **setup code**: the server prints it in its logs when it
 starts with no accounts (`docker logs system-monitor`), and the login screen asks for it.
 Alternatively set `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD` (at
@@ -187,14 +161,43 @@ everyone at once. Rate-limit at the proxy instead if that matters to you.
 > Treat the port as admin-only: it can kill processes and control containers. Put it
 > behind a VPN or a reverse proxy with TLS rather than exposing it to the internet.
 
-#### Why these privileges
+#### Docker: default vs privileged
 
-The monitor reads the kernel's view of whatever it runs inside, so the container has to
-share the host's views to report on the host:
+| | Default `docker-compose.yml` | `docker-compose.privileged.yml` |
+|---|---|---|
+| Runs as | normal user (uid 10001), all capabilities dropped | root |
+| Sees | the container itself only | the host's processes, listening ports and network counters |
+| Kill other users' processes | no | yes |
+| Docker tab | no | yes |
+| Risk | low | effective root on the host |
+
+Start the default with `docker compose up -d`. Start the privileged setup, only on
+trusted machines, with:
+
+```bash
+docker compose down
+docker compose -f docker-compose.privileged.yml up -d
+```
+
+The default publishes port 8000 on all interfaces (`0.0.0.0`). Restrict it with a firewall
+or a host address in `ports:` if needed.
+
+The default setup includes a one-shot `fix-data-permissions` service that gives the data
+volume to the app user, so volumes created by older (root) versions, or used by the
+privileged file, keep working. With plain `docker run`, fix an old volume once:
+
+```bash
+docker run --rm --user 0:0 -v <volume>:/data <image> chown -R 10001:10001 /data
+```
+
+#### Why the privileged file needs these
+
+This applies to `docker-compose.privileged.yml`. The monitor reads the kernel's view of
+whatever it runs inside, so the container has to share the host's views to report on the host:
 
 - **`network_mode: host`**: sockets and interface counters come from the network
   namespace of the reading process. Without it you would see the container's own ports
-  and traffic, not the host's. This is also why `ports:` is gone.
+  and traffic, not the host's. This is also why `ports:` is gone in that file.
 - **`pid: host`**: the host's process table, instead of the container's two processes.
 - **`privileged: true`**: reading other users' process details (executable, open sockets)
   and killing their processes needs capabilities such as `SYS_PTRACE` and `KILL` that
@@ -208,13 +211,14 @@ Together these give the container effectively root on the host. Only run it on m
 where that is acceptable.
 
 **Limitations.** Host networking works on Linux hosts. On Docker Desktop (macOS and
-Windows) the container runs in a VM, so you see the VM, not your real machine. Disk
-usage is read from inside the container, so it shows the container's filesystems (the
-data volume and the overlay root, which reflects the host disk holding Docker's data),
-not every disk or mount on the host.
+Windows) the container runs in a VM, so you see the VM, not your real machine. In both
+modes, disk usage is read from inside the container, so it shows the container's
+filesystems (the data volume and the overlay root, which reflects the host disk holding
+Docker's data), not every disk or mount on the host.
 
-**Manual check.** On the host, run `ss -tulpn`. Its listening ports should match the
-port list in the UI.
+**Manual check.** With the privileged file, run `ss -tulpn` on the host. Its listening
+ports should match the port list in the UI. With the default file, the UI shows the
+container's ports, not the host's.
 
 ### Headless binary
 

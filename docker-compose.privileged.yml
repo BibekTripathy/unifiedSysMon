@@ -1,0 +1,45 @@
+# WARNING: PRIVILEGED SETUP. This gives the container effective root on the host
+# (privileged, host PID and network, Docker socket, runs as root). Anyone who gets into
+# the app can control the host. Only use it on trusted machines.
+#
+# Run it (stop the default setup first, both use port 8000 and the name system-monitor):
+#   docker compose down
+#   docker compose -f docker-compose.privileged.yml up -d
+# Switch back with `docker compose -f docker-compose.privileged.yml down` then
+# `docker compose up -d`; the default file fixes file ownership on the shared volume.
+services:
+  system-monitor:
+    image: ghcr.io/bibektripathy/unifiedsysmon:latest
+    container_name: system-monitor
+    restart: unless-stopped
+    # The image runs as a normal user by default; the Docker socket and killing other
+    # users' processes need root.
+    user: "0:0"
+    # To report on the HOST rather than on the container:
+    #   network_mode: host  -> the host's real listening ports and network counters.
+    #                          Ports are not published; the app listens on the host's
+    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
+    #   pid: host           -> the host's processes.
+    #   privileged          -> read details of, and kill, other users' processes.
+    # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
+    network_mode: host
+    pid: "host"
+    privileged: true
+    environment:
+      # Set this to a long random string. If you leave it out, a key is generated into
+      # the /data volume on first run, which is fine as long as that volume persists.
+      # UNIFIEDSYSMON_SECRET_KEY: "change-me"
+      UNIFIEDSYSMON_DATA_DIR: /data
+      # UNIFIEDSYSMON_PORT: "8000"
+      # First account: the first start prints a setup code in `docker logs system-monitor`.
+      # Enter it in the app to create the admin. Or fix the code / create the admin here:
+      # UNIFIEDSYSMON_SETUP_CODE: "ABCD-2345"
+      # UNIFIEDSYSMON_ADMIN_USERNAME: "admin"
+      # UNIFIEDSYSMON_ADMIN_PASSWORD: "at-least-8-characters"
+    volumes:
+      # Accounts, signing key and logs. Keep this, or everyone has to register again.
+      - monitor-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  monitor-data:

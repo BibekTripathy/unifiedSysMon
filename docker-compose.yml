@@ -1,18 +1,39 @@
+# Default setup: unprivileged and non-root. The container monitors ITSELF (its own
+# processes, ports and network counters), not the host. The Docker tab and killing other
+# users' processes are not available. Port 8000 is published on all interfaces (0.0.0.0).
+# To monitor the host instead, use the privileged file (effective root on the host):
+#   docker compose down && docker compose -f docker-compose.privileged.yml up -d
 services:
+  # Runs once and exits. Gives /data to the app user (uid 10001). Needed for volumes made
+  # by older root-running images, or after using the privileged file (which runs as root).
+  fix-data-permissions:
+    image: ghcr.io/bibektripathy/unifiedsysmon:latest
+    user: "0:0"
+    entrypoint: ["chown", "-R", "10001:10001", "/data"]
+    restart: "no"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add:
+      - CHOWN            # change file owners
+      - DAC_READ_SEARCH  # list /data even when it is 0700 and owned by someone else
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - monitor-data:/data
+
   system-monitor:
     image: ghcr.io/bibektripathy/unifiedsysmon:latest
     container_name: system-monitor
     restart: unless-stopped
-    # To report on the HOST rather than on the container:
-    #   network_mode: host  -> the host's real listening ports and network counters.
-    #                          Ports are not published; the app listens on the host's
-    #                          port 8000 (set UNIFIEDSYSMON_PORT below to change it).
-    #   pid: host           -> the host's processes.
-    #   privileged          -> read details of, and kill, other users' processes.
-    # Host networking works on Linux hosts only (not Docker Desktop on macOS/Windows).
-    network_mode: host
-    pid: "host"
-    privileged: true
+    depends_on:
+      fix-data-permissions:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    # Same non-root user as the image, stated here so an older (root) image also works.
+    user: "10001:10001"
+    # No capabilities needed: port 8000 is unprivileged and the app runs as a normal user.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # Set this to a long random string. If you leave it out, a key is generated into
       # the /data volume on first run, which is fine as long as that volume persists.
@@ -27,7 +48,6 @@ services:
     volumes:
       # Accounts, signing key and logs. Keep this, or everyone has to register again.
       - monitor-data:/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
 
 volumes:
   monitor-data:
