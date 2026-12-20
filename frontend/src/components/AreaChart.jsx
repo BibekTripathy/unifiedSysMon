@@ -90,7 +90,7 @@ export default function AreaChart({ samples, series, windowMs, now, fixedMax, by
   const x = (t) => PAD.left + ((t - start) / windowMs) * plotW;
   const y = (v) => PAD.top + plotH - (Math.min(v, yMax) / yMax) * plotH;
 
-  const pathsFor = (points) => {
+  const pathsFor = (points, key) => {
     if (points.length < 2) return null;
     const line = points.map((s, i) => `${i ? 'L' : 'M'}${x(s.t).toFixed(1)} ${y(s[key]).toFixed(1)}`).join(' ');
     const base = PAD.top + plotH;
@@ -121,7 +121,7 @@ export default function AreaChart({ samples, series, windowMs, now, fixedMax, by
             return (
               <g key={s.key}>
                 {segments(visible, s.key).map((run, i) => {
-                  const paths = pathsFor(run);
+                  const paths = pathsFor(run, s.key);
                   return paths && (
                     <g key={i}>
                       <path d={paths.area} fill={s.color} fillOpacity="0.15" />
