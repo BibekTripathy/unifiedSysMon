@@ -414,3 +414,146 @@ thread that runs its own asyncio event loop; the thread starts on the first job.
    simulated latency (labelled as simulated), takes an optional target address, and prints
    a table; `docs/benchmark.md` has measured numbers with the machine described; README
    has the feature, its limits and a short benchmark table.
+
+---
+
+## Audit 2, batch 2: empty and error states
+
+Source: `AUDIT_REPORT_2.md` (section 8, batch 2; details in sections 2 and 3). Branch
+`fix/error-states` from `origin/dev`, pull request into `dev`.
+
+### File ownership
+
+| Owner | Files |
+|---|---|
+| Test agent | `frontend/tests/error-states.test.mjs` (new), `backend/tests/audit2/__init__.py`, `backend/tests/audit2/test_process_list_nulls.py` (new) |
+| Implementation agent | `frontend/src/services/displayText.js` (new), `frontend/src/components/DockerStatus.jsx`, `frontend/src/components/ProcessList.jsx`, `frontend/src/pages/Stats.jsx`, `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/NetworkScan.jsx`, `backend/modules/process_service.py`, `backend/modules/netscan_jobs.py` |
+
+Not touched: `frontend/src/services/scope.js` and `frontend/src/services/errorDetail.js`
+(frozen tests pin `describeScope()` and `formatErrorDetail()`), the `users` table, every
+existing response field.
+
+### Interfaces
+
+**`frontend/src/services/displayText.js`** (new). Plain functions and constants, no React,
+no imports from other app files, so plain node can import it.
+
+- `scopeDisplayLabel(scope) → string`
+  - `'loopback'`, `'localhost'` → `'This machine only'`
+  - `'address'` → `'One network address'`
+  - `'all_interfaces'`, `'external'` → `'All network interfaces (exposed)'`
+  - `null`, `undefined`, `''` → `'Unknown'`
+  - any other string → returned unchanged (a newer server's value still shows).
+- `SCOPE_DISPLAY_LABELS`: the object behind the mapping above (keys are the five raw
+  values).
+- `dockerTabState(info) → 'available' | 'unavailable' | 'unknown'`
+  - `info.docker_available === true` → `'available'`, `=== false` → `'unavailable'`
+  - `info` missing, or the field missing (servers before it existed) → `'unknown'`.
+- `DOCKER_UNAVAILABLE_TITLE`: `'Docker is not available on this server'`.
+- `DOCKER_UNAVAILABLE_HINT`: one or two plain sentences. It says the default setup does not
+  give the app access to Docker, and that `docker-compose.privileged.yml` turns it on. It must
+  contain the text `docker-compose.privileged.yml`.
+- `DOCKER_NO_CONTAINERS`: `'Docker is running but has no containers.'`
+- `isDockerUnavailableError(err) → boolean`: true when `err.status === 503`. That is the
+  status `/api/docker/*` answers with when Docker is not reachable. Anything else is false,
+  including `null` and a plain string.
+- `hasHiddenOwners(ports) → boolean`: true when any row has `process_name` of
+  `'access_denied'` or `'unknown'`, or a user of `'access_denied'` or `'unknown'`. The user is
+  `process_user`, falling back to the older `username` field. False for an empty array,
+  `null` or `undefined`.
+- `HIDDEN_OWNERS_HINT`:
+  `'Some processes belong to other users. Run as administrator to see them.'`
+- `noOpenPortsMessage(job) → string`
+  - When `job.host_count` is a number N: `` `No open ports found on ${N} hosts.` ``, with
+    `host` (singular) when N is 1.
+  - Otherwise (older servers): `` `No open ports found (${T} ports checked).` ``. T is the sum
+    of `job.counts` (`open + closed + filtered + error`, missing keys count as 0, a missing
+    `counts` counts as 0).
+- `FRIENDLY_ADVICE`: object keyed by status number (403, 404, 429, 502, 503), each one plain
+  sentence of advice.
+  - 403: `"You don't have permission to do this on that server."`
+  - 404: `'It no longer exists on the server. Refresh and try again.'`
+  - 429: `'Too many requests. Wait a minute and try again.'`
+  - 502: `'The server got a bad answer from a service behind it. Try again shortly.'`
+  - 503: `'That service is not available on the server right now.'`
+- `friendlyError(err, action) → string`. `action` is a short phrase such as
+  `'load processes'`.
+  - `err.status` in `FRIENDLY_ADVICE`: `` `Could not ${action}. ${FRIENDLY_ADVICE[status]}` ``,
+    followed by `` ` Details: ${message}` `` when the error has a non-empty message.
+  - Any other status, or none: `` `Could not ${action}: ${message}` ``, or
+    `` `Could not ${action}.` `` when there is no message.
+  - `message` is `err.message` for an Error (or an object with `message`). It is the string
+    itself when `err` is a string.
+- `normalizeProcess(p) → object`: a copy of `p` with `name` and `username` defaulted to `''`,
+  and `cpu_percent` and `memory_percent` defaulted to `0`, when they are `null` or
+  `undefined`. `status` is defaulted to `''` the same way. Other fields are kept as they are,
+  `p` itself is not changed, and real values (including `0`) are kept.
+- `processLimitNote(limit) → string`: `` `Top ${limit} by CPU` ``.
+
+**Backend**
+
+- `GET /api/processes`: rows whose `cpu_percent` is `None` no longer raise. The sort treats
+  `None` as 0 (`x.get('cpu_percent') or 0`), so they sort last. Row values are returned
+  unchanged (`None` stays `null` in JSON) and the response shape is unchanged.
+- Network-scan job objects (`POST /api/netscan`, `GET /api/netscan/{id}`,
+  `GET /api/netscan`) gain one new field, `host_count`: the number of hosts in the scan plan
+  (`len(plan.hosts)`). Every existing field keeps its name and shape.
+
+### Frontend use (not unit-tested; checked by review, lint and build)
+
+- `DockerStatus.jsx`: on an `isDockerUnavailableError` show a neutral (slate, not red) note
+  with `DOCKER_UNAVAILABLE_TITLE` and `DOCKER_UNAVAILABLE_HINT`. Other load errors use
+  `friendlyError(e, 'load containers')` (still red). The empty list shows
+  `DOCKER_NO_CONTAINERS`. Action and log errors use `friendlyError`.
+- `Stats.jsx`: read `infoAPI.getInfo()` for the active target, again when `signature`
+  changes. When `dockerTabState` is `'unavailable'`, the Docker tab is greyed out and its
+  `title` is `DOCKER_UNAVAILABLE_TITLE`. It stays clickable and shows the note. `'unknown'`
+  (older server or failed info call) looks the same as today.
+- `Dashboard.jsx`: the scope badge text is `scopeDisplayLabel(port.scope)`. The tone and
+  sorting still come from `describeScope` and `scopeRank`. When `hasHiddenOwners(data)`,
+  one line with `HIDDEN_OWNERS_HINT` sits above the table. Scan errors use
+  `friendlyError(err, 'scan ports')` unless they are an `AuthError`.
+- `NetworkScan.jsx`: a finished scan (not running) with no rows shows
+  `noOpenPortsMessage(job)`, but only when "show all" is off. With "show all" on, the old
+  text stays. The "No open ports found yet." text while running is unchanged.
+- `ProcessList.jsx`: every fetched row goes through `normalizeProcess`. Search and sort
+  never throw on missing fields. A small note `processLimitNote(limit)` shows near the
+  heading, with the limit actually requested (10 compact, 50 full). Load and kill errors use
+  `friendlyError` (`'load processes'`, `'stop the process'`).
+- `AuthError` handling stays as it is everywhere.
+
+### Tests
+
+- `frontend/tests/error-states.test.mjs` imports `../src/services/displayText.js` and
+  covers every export above, including the null, undefined, missing-field and older-server
+  cases.
+- `backend/tests/audit2/__init__.py` (empty) and `test_process_list_nulls.py` use the root
+  `conftest.py` fixtures (`logged_in_client`; the autouse fixture already calls
+  `main.reset_runtime_state()`). They do not call `time.sleep` for real (monkeypatch
+  `time.sleep`).
+  - Fake `psutil.process_iter` returns objects with an `.info` dict and a
+    `cpu_percent(interval=None)` method. Some rows have `cpu_percent`, `memory_percent`,
+    `name` or `username` set to `None`.
+  - `GET /api/processes` returns 200, the `None` rows come after the numeric ones in
+    descending CPU order, and the `None` values come back as `null`.
+  - A loopback network scan (pattern from `backend/tests/m2`, with a connect function that
+    returns at once through `job_manager.set_connect`) of `127.0.0.1` reports
+    `host_count == 1`.
+
+### Acceptance criteria
+
+1. The new tests fail on `origin/dev` and pass after; every existing backend and frontend
+   test still passes.
+2. With Docker unreachable, the Docker tab shows a neutral explanation that names
+   `docker-compose.privileged.yml`, not "Failed to connect to Docker". The tab is greyed
+   out when `/api/info` says `docker_available: false`, and unchanged when the field is
+   missing.
+3. Scope badges read in plain words, while `describeScope()` and its test are untouched.
+4. Hidden-owner rows produce one hint above the ports table.
+5. A finished network scan with no open ports says how many hosts were checked (or how many
+   ports, on older servers).
+6. Errors in the touched pages say what failed and what to try for 403, 404, 429, 502 and
+   503. `formatErrorDetail()` is unchanged.
+7. A process with `None` fields can't blank the Processes tab or make `/api/processes` fail.
+8. `npm test`, `npm run lint`, `npm run build` and `python -m pytest` pass. The 1.2 and 1.4
+   checks print nothing.
