@@ -1,3 +1,7 @@
+import functools
+import platform
+import socket
+import sys
 import psutil
 import time
 
@@ -50,3 +54,67 @@ def get_network_info():
 
 def get_uptime():
     return time.time() - psutil.boot_time()
+
+def get_swap_info():
+    swap = psutil.swap_memory()
+    return {"total": swap.total, "used": swap.used, "percent": swap.percent}
+
+
+def get_disk_io():
+    # Cumulative counters since boot; clients turn them into rates.
+    # psutil returns None on machines without disk counters.
+    counters = psutil.disk_io_counters()
+    if counters is None:
+        return None
+    return {"read_bytes": counters.read_bytes, "write_bytes": counters.write_bytes}
+
+
+def get_load_avg():
+    # Missing on some platforms; the caller turns the error into null.
+    try:
+        one, five, fifteen = psutil.getloadavg()
+    except (AttributeError, OSError):
+        return None
+    return [float(one), float(five), float(fifteen)]
+
+
+def get_temperatures():
+    """Highest valid reading per sensor group, e.g. {"coretemp": 62.0}."""
+    read_sensors = getattr(psutil, "sensors_temperatures", None)
+    if read_sensors is None:  # Windows and macOS builds of psutil
+        return {}
+    result = {}
+    for group, entries in read_sensors().items():
+        # Sensors report 0, negative or huge values when unplugged or broken.
+        valid = [
+            e.current for e in entries
+            if e.current is not None and 0 < e.current < 150
+        ]
+        if valid:
+            result[group] = round(max(valid), 1)
+    return result
+
+
+def _read_cpu_model():
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as f:
+                for line in f:
+                    if line.lower().startswith("model name"):
+                        return line.split(":", 1)[1].strip() or None
+        except OSError:
+            pass
+    return platform.processor() or None
+
+
+@functools.lru_cache(maxsize=1)
+def get_host_info():
+    # Hostname, OS and CPU model do not change while the app runs, so read
+    # them once instead of on every 3-second poll.
+    return {
+        "hostname": socket.gethostname(),
+        "os": f"{platform.system()} {platform.release()}",
+        "arch": platform.machine(),
+        "cpu_count": psutil.cpu_count(logical=True),
+        "cpu_model": _read_cpu_model(),
+    }

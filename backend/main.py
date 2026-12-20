@@ -18,6 +18,9 @@ from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
 from database import engine, Base, get_db
 from modules.system_utils import get_cpu_info, get_memory_info, get_disk_info, get_network_info, get_uptime
+from modules.system_utils import (
+    get_swap_info, get_disk_io, get_load_avg, get_temperatures, get_host_info,
+)
 from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter
@@ -318,11 +321,35 @@ def get_scan_results(current_user: models.User = Depends(get_current_user)):
     mapped_ports = processes_map(raw_ports, process_cache)
     return {"status": "success", "data": mapped_ports, "total": len(mapped_ports)}
 
+_failed_collectors = set()
+
+
+def _safe_collect(name, collect, fallback):
+    """Run one optional collector; on failure return fallback.
+
+    A broken sensor must not take down the whole metrics poll. The error is
+    logged only the first time per collector, since the poll runs every 3 s.
+    """
+    try:
+        return collect()
+    except Exception as exc:
+        if name not in _failed_collectors:
+            _failed_collectors.add(name)
+            logger.warning("metrics collector %s failed: %s", name, exc)
+        return fallback
+
+
 @app.get("/api/metrics")
 def get_system_metrics(current_user: models.User = Depends(get_current_user)):
     """
-    Returns full system stats (CPU, Memory, Disk, Network, Uptime)
-    Requires valid JWT authentication.
+    Returns full system stats. Requires valid JWT authentication.
+
+    Fields: cpu, memory, disk, network, uptime, sampled_at, plus
+    swap {total, used, percent}, disk_io {read_bytes, write_bytes} or null,
+    load_avg [1m, 5m, 15m] or null, temperatures {group: celsius} (may be
+    empty) and host {hostname, os, arch, cpu_count, cpu_model}.
+    A failing optional collector reports null (or {} / host fields) instead
+    of failing the request.
     """
     data = {
         "cpu": get_cpu_info(),
@@ -332,6 +359,11 @@ def get_system_metrics(current_user: models.User = Depends(get_current_user)):
         "uptime": get_uptime(),
         # Lets clients compute rates over the real sampling interval.
         "sampled_at": time.time(),
+        "swap": _safe_collect("swap", get_swap_info, None),
+        "disk_io": _safe_collect("disk_io", get_disk_io, None),
+        "load_avg": _safe_collect("load_avg", get_load_avg, None),
+        "temperatures": _safe_collect("temperatures", get_temperatures, {}),
+        "host": _safe_collect("host", get_host_info, None),
     }
     return {"status": "success", "data": data}
 
