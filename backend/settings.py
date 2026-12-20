@@ -25,7 +25,7 @@ from pathlib import Path
 APP_NAME = "unifiedSysMon"
 # The app was called portScanner before 2.2.1; its data folder and env vars still work.
 LEGACY_APP_NAME = "portScanner"
-APP_VERSION = "2.3.2"
+APP_VERSION = "2.4.0"
 
 
 
