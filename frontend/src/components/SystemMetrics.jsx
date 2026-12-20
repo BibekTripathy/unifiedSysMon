@@ -126,7 +126,9 @@ export default function SystemMetrics({ samples, latest, error }) {
             <div className="text-xs text-slate-500 dark:text-slate-400">Uptime {formatUptime(latest.uptime)}</div>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        </div>
+
+      <div className="flex flex-wrap items-center gap-3">
           <ChartTypeSwitch types={CHART_TYPES} value={chartType} onChange={changeChartType} />
           {showWindow && (
           <div className="flex rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden" role="group" aria-label="Time window">
@@ -146,7 +148,6 @@ export default function SystemMetrics({ samples, latest, error }) {
             ))}
           </div>
           )}
-        </div>
       </div>
 
       {error && <div className="text-xs text-red-400">Latest refresh failed: {error}</div>}

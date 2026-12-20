@@ -5,11 +5,11 @@ const LEVELS = 5;
 const MAX_COLUMNS = 60;
 const MIN_CELL_PX = 6;
 const LABEL_WIDTH = 28; // px for the "C0" labels
-// Colour of each step, light mode then dark mode. Written out in full so Tailwind sees the names.
+// Colour of each step, light mode then dark mode; level 0 is a visible tint so idle cores still show. Written out in full so Tailwind sees the names.
 const LEVEL_CLASSES = [
-  'bg-slate-100 dark:bg-slate-700',
-  'bg-emerald-200 dark:bg-emerald-800',
-  'bg-emerald-500 dark:bg-emerald-500',
+  'bg-emerald-100 dark:bg-emerald-950',
+  'bg-emerald-300 dark:bg-emerald-800',
+  'bg-lime-400 dark:bg-lime-600',
   'bg-amber-400 dark:bg-amber-500',
   'bg-red-500 dark:bg-red-500',
 ];

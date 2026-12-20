@@ -130,7 +130,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
       <div className="flex-1 min-h-0 overflow-auto thin-scroll p-4">
         {viewMode === 'list' ? (
           <div className="w-full overflow-x-auto">
-            <table className="w-full table-fixed text-left text-sm whitespace-nowrap">
+            <table className={`w-full table-fixed text-left text-sm whitespace-nowrap ${compact ? 'min-w-[40rem]' : ''}`}>
               <thead className="text-slate-500 dark:text-slate-400 sticky top-0 bg-white dark:bg-slate-800 shadow-sm">
                 <tr>
                   <th className="w-16 sm:w-20 pb-3 px-2 font-medium cursor-pointer select-none hover:text-slate-800 dark:text-slate-200" onClick={() => handleSort('pid')}>PID {getSortIcon('pid')}</th>
@@ -147,7 +147,7 @@ export default function ProcessList({ compact = false, pollingInterval = 3000 })
                   <tr key={p.pid} className="hover:bg-slate-500/5 transition-colors">
                     <td className="py-3 px-2 font-mono text-xs text-slate-800 dark:text-slate-200">{p.pid}</td>
                     <td className="py-3 px-2 font-medium text-slate-800 dark:text-slate-200 truncate" title={p.name}>{p.name}</td>
-                    <td className="py-3 px-2 text-slate-600 dark:text-slate-400">{p.username}</td>
+                    <td className="py-3 px-2 text-slate-600 dark:text-slate-400 truncate" title={p.username}>{p.username}</td>
                     <td className="py-3 px-2">
                       {p.cpu_percent.toFixed(1)}%
                     </td>
