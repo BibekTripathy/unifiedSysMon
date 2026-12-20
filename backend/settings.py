@@ -145,6 +145,24 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # one week
 # Shared secret for the desktop shell. Only honoured for loopback requests.
 LOCAL_TOKEN = env("LOCAL_TOKEN")
 
+# First-run setup code. Whoever reaches a fresh server first must not be able to claim
+# it, so creating the first account needs this code, which the server prints in its
+# logs at startup. Set it in the environment to choose your own; otherwise a new one is
+# generated for each run (8 characters, no look-alikes such as 0/O or 1/I).
+_SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _generate_setup_code() -> str:
+    chars = "".join(secrets.choice(_SETUP_CODE_ALPHABET) for _ in range(8))
+    return f"{chars[:4]}-{chars[4:]}"
+
+
+SETUP_CODE = env("SETUP_CODE") or _generate_setup_code()
+
+# Optional: create the first admin account at startup instead of using the setup code.
+ADMIN_USERNAME = env("ADMIN_USERNAME")
+ADMIN_PASSWORD = env("ADMIN_PASSWORD")
+
 # Optional override for where the built frontend lives (used by tests and custom installs).
 FRONTEND_DIST = env("FRONTEND_DIST")
 
