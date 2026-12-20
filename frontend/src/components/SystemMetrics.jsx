@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
 import AreaChart from './AreaChart';
+import ChartTypeSwitch from './charts/ChartTypeSwitch';
+import BarsView from './charts/BarsView';
+import DonutsView from './charts/DonutsView';
+import CoreHeatmap from './charts/CoreHeatmap';
+import { formatBytes, formatPercent, formatRate } from './charts/format';
+import { CHART_TYPES, loadChartType, saveChartType } from '../services/chartPrefs';
 
 const WINDOWS = [
   { label: '1m', ms: 60 * 1000 },
@@ -7,24 +13,6 @@ const WINDOWS = [
   { label: '15m', ms: 15 * 60 * 1000 },
   { label: '1h', ms: 60 * 60 * 1000 },
 ];
-
-function formatBytes(bytes) {
-  if (!bytes) return '0 B';
-  if (bytes < 1) return `${bytes.toFixed(1)} B`;
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0;
-  let val = bytes;
-  while (val >= 1024 && i < units.length - 1) {
-    val /= 1024;
-    i++;
-  }
-  // One decimal for small non-whole values (0.5 KB/s), none for big ones.
-  return `${val.toFixed(val >= 10 || Number.isInteger(val) ? 0 : 1)} ${units[i]}`;
-}
-
-function formatRate(bytesPerSecond) {
-  return `${formatBytes(bytesPerSecond)}/s`;
-}
 
 /** Current time, refreshed every few seconds so the chart window keeps sliding. */
 function useNow(intervalMs) {
@@ -34,10 +22,6 @@ function useNow(intervalMs) {
     return () => clearInterval(id);
   }, [intervalMs]);
   return now;
-}
-
-function formatPercent(value) {
-  return `${(value ?? 0).toFixed(1)}%`;
 }
 
 function formatUptime(seconds) {
@@ -87,8 +71,13 @@ function StatTile({ label, children }) {
  */
 export default function SystemMetrics({ samples, latest, error }) {
   const [windowMs, setWindowMs] = useState(WINDOWS[1].ms);
-  const [showCores, setShowCores] = useState(false);
+  const [chartType, setChartType] = useState(() => loadChartType(window.localStorage));
   const now = useNow(5000);
+
+  const changeChartType = (type) => {
+    setChartType(type);
+    saveChartType(window.localStorage, type);
+  };
 
   if (error && !latest) {
     return (
@@ -109,7 +98,10 @@ export default function SystemMetrics({ samples, latest, error }) {
 
   const cur = samples[samples.length - 1];
   const host = latest.host;
-  const cores = Array.isArray(latest.cpu?.per_core) ? latest.cpu.per_core : [];
+  const liveCores = Array.isArray(latest.cpu?.per_core) ? latest.cpu.per_core : [];
+  const showWindow = chartType === 'area' || chartType === 'line' || chartType === 'heatmap';
+  const showHistory = chartType !== 'bars' && chartType !== 'donuts'; // views with time charts
+  const fill = chartType === 'area'; // Line and Heatmap draw plain lines, no shaded area
   const hasSwap = cur.swap !== null;
   const hasDiskIo = cur.diskRead !== null;
   const disks = Array.isArray(latest.disk) ? latest.disk : latest.disk ? [latest.disk] : [];
@@ -134,13 +126,9 @@ export default function SystemMetrics({ samples, latest, error }) {
             <div className="text-xs text-slate-500 dark:text-slate-400">Uptime {formatUptime(latest.uptime)}</div>
           ) : null}
         </div>
-        <div className="flex items-center gap-3">
-          {cores.length > 0 && (
-            <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400">
-              <input type="checkbox" checked={showCores} onChange={(e) => setShowCores(e.target.checked)} />
-              Per-core
-            </label>
-          )}
+        <div className="flex flex-wrap items-center gap-3">
+          <ChartTypeSwitch types={CHART_TYPES} value={chartType} onChange={changeChartType} />
+          {showWindow && (
           <div className="flex rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden" role="group" aria-label="Time window">
             {WINDOWS.map((w) => (
               <button
@@ -157,33 +145,30 @@ export default function SystemMetrics({ samples, latest, error }) {
               </button>
             ))}
           </div>
+          )}
         </div>
       </div>
 
       {error && <div className="text-xs text-red-400">Latest refresh failed: {error}</div>}
 
+      {chartType === 'bars' && (
+        <BarsView cur={cur} cores={liveCores} memory={latest.memory} swap={latest.swap} disks={disks} />
+      )}
+      {chartType === 'donuts' && (
+        <DonutsView cur={cur} memory={latest.memory} swap={latest.swap} disks={disks} />
+      )}
+      {chartType === 'heatmap' && <CoreHeatmap samples={samples} windowMs={windowMs} now={now} />}
+
+      {showHistory && (
+        <>
+      {chartType !== 'heatmap' && (
       <ChartPanel
         title="CPU"
         legend={<LegendItem color="var(--chart-cpu)" label="Usage" value={formatPercent(cur.cpu)} />}
       >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`}
+        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`}
           label="CPU" series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-cpu)' }]} />
       </ChartPanel>
-
-      {showCores && cores.length > 0 && (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3">
-          {cores.map((value, i) => (
-            <div key={i} className="text-xs">
-              <div className="flex justify-between mb-1">
-                <span>Core {i}</span>
-                <span className="font-semibold">{formatPercent(value)}</span>
-              </div>
-              <div className="h-2 rounded bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                <div className="h-full rounded" style={{ width: `${Math.min(value, 100)}%`, backgroundColor: 'var(--chart-cpu)' }} />
-              </div>
-            </div>
-          ))}
-        </div>
       )}
 
       <ChartPanel
@@ -195,7 +180,7 @@ export default function SystemMetrics({ samples, latest, error }) {
           </>
         }
       >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} formatValue={(v) => `${Math.round(v)}%`} label="Memory"
+        <AreaChart samples={samples} windowMs={windowMs} now={now} fixedMax={100} fill={fill} formatValue={(v) => `${Math.round(v)}%`} label="Memory"
           series={[
             { key: 'mem', label: 'RAM', color: 'var(--chart-mem)' },
             ...(hasSwap ? [{ key: 'swap', label: 'Swap', color: 'var(--chart-network)' }] : []),
@@ -211,7 +196,7 @@ export default function SystemMetrics({ samples, latest, error }) {
           </>
         }
       >
-        <AreaChart samples={samples} windowMs={windowMs} now={now} bytes formatValue={formatRate} label="Network"
+        <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Network"
           series={[
             { key: 'netUp', label: 'Up', color: 'var(--chart-network)' },
             { key: 'netDown', label: 'Down', color: 'var(--chart-cpu)' },
@@ -228,12 +213,14 @@ export default function SystemMetrics({ samples, latest, error }) {
             </>
           }
         >
-          <AreaChart samples={samples} windowMs={windowMs} now={now} bytes formatValue={formatRate} label="Disk I/O"
+          <AreaChart samples={samples} windowMs={windowMs} now={now} bytes fill={fill} formatValue={formatRate} label="Disk I/O"
             series={[
               { key: 'diskRead', label: 'Read', color: 'var(--chart-disk)' },
               { key: 'diskWrite', label: 'Write', color: 'var(--chart-mem)' },
             ]} />
         </ChartPanel>
+      )}
+        </>
       )}
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2 shrink-0">
@@ -257,7 +244,7 @@ export default function SystemMetrics({ samples, latest, error }) {
         )}
       </div>
 
-      {disks.length > 0 && (
+      {showHistory && disks.length > 0 && (
         <div className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-3 space-y-2">
           <div className="text-xs text-slate-500 dark:text-slate-400">Disks</div>
           {disks.map((d) => (

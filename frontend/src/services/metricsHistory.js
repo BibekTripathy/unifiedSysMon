@@ -84,3 +84,13 @@ export function isStale(prevT, t, pollingInterval) {
   if (!prevT) return false;
   return t - prevT > Math.max(15000, 4 * (pollingInterval || 3000));
 }
+
+/**
+ * Per-core CPU percents (0-100) from a raw reading, or null when the server sends none
+ * (older servers, or an empty list). Bad entries count as 0 so the core count stays right.
+ */
+export function deriveCores(raw) {
+  const list = raw?.cpu && typeof raw.cpu === 'object' ? raw.cpu.per_core : null;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  return list.map((v) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0));
+}
