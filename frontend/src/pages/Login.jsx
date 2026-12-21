@@ -4,6 +4,9 @@ import { Lock, User as UserIcon, ShieldAlert, LogIn, UserPlus, Server, ArrowLeft
 import { useConnections } from '../hooks/useConnections';
 import { setToken } from '../services/connections';
 import { authAPI, infoAPI } from '../services/api';
+import {
+  MIN_PASSWORD_LENGTH, SETUP_CODE_HINT, canOfferRegistration, initialLoginMode, registerAndLogIn,
+} from '../services/firstRun';
 
 /**
  * Login for the *active* target. Each server has its own user database, so the token
@@ -28,6 +31,10 @@ function Login() {
 
   useEffect(() => {
     let cancelled = false;
+    // Forget anything typed for the previous target.
+    setIsRegistering(false);
+    setPassword('');
+    setSetupCode('');
     setRegistrationOpen(null);
     setSetupRequired(false);
     infoAPI
@@ -35,6 +42,7 @@ function Login() {
       .then((info) => {
         if (!cancelled) {
           setRegistrationOpen(!!info.registration_open);
+          setIsRegistering(initialLoginMode(info, active) === 'register');
           setSetupRequired(info.setup_required === true);
         }
       })
@@ -55,20 +63,29 @@ function Login() {
     setLoading(true);
 
     try {
-      const data = await authAPI.login(active.url, username, password, {
-        register: isRegistering,
-        setupCode: isRegistering && setupRequired ? setupCode.trim() : undefined,
-      });
-
+      let data;
       if (isRegistering) {
-        setIsRegistering(false);
-        setNotice('Account created. You can log in now.');
+        // Create the account and log in with it in one step.
+        data = await registerAndLogIn(authAPI, active.url, {
+          username,
+          password,
+          setupCode: setupRequired ? setupCode.trim() : undefined,
+        });
       } else {
-        setToken(active.id, data.access_token);
-        navigate('/home');
+        data = await authAPI.login(active.url, username, password, { register: false });
       }
+      setToken(active.id, data.access_token);
+      navigate('/home');
     } catch (err) {
-      setError(err.message);
+      if (err.accountCreated) {
+        // The account exists but the automatic login failed: let the user log in.
+        setIsRegistering(false);
+        setPassword('');
+        setSetupCode('');
+        setNotice('Account created. Log in below.');
+      } else {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -84,7 +101,7 @@ function Login() {
         </div>
 
         <h2 className="text-2xl font-semibold text-center mb-2">
-          {isRegistering ? 'Create Account' : 'Welcome Back'}
+          {isRegistering ? 'Create the first account' : 'Welcome Back'}
         </h2>
 
         {/* Which machine these credentials are for. */}
@@ -134,12 +151,18 @@ function Login() {
               <input
                 type="password"
                 required
+                minLength={isRegistering ? MIN_PASSWORD_LENGTH : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full pl-10 p-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-400"
                 placeholder="••••••••"
               />
             </div>
+            {isRegistering && (
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+                At least {MIN_PASSWORD_LENGTH} characters.
+              </p>
+            )}
           </div>
 
           {isRegistering && setupRequired && (
@@ -155,7 +178,7 @@ function Login() {
                 placeholder="ABCD-EFGH"
               />
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
-                The code is printed in the server's logs on first start (for example, docker logs &lt;container&gt;).
+                {SETUP_CODE_HINT}
               </p>
             </div>
           )}
@@ -171,11 +194,13 @@ function Login() {
         </form>
 
         <div className="mt-6 flex flex-col items-center gap-3">
-          {(registrationOpen || isRegistering) && (
+          {(canOfferRegistration(registrationOpen, active) || isRegistering) && (
             <button
               type="button"
               onClick={() => {
                 setIsRegistering(!isRegistering);
+                setPassword('');
+                setSetupCode('');
                 setError('');
                 setNotice('');
               }}

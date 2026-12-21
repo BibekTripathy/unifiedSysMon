@@ -6,9 +6,10 @@ import {
 } from 'lucide-react';
 import { useConnections } from '../hooks/useConnections';
 import {
-  addRemote, removeRemote, setActive, clearToken, isAuthenticated,
+  addRemote, removeRemote, setActive, clearToken, isAuthenticated, initConnections, getTargets,
 } from '../services/connections';
 import { infoAPI } from '../services/api';
+import { DESKTOP_LOG_HINT } from '../services/firstRun';
 
 /**
  * Manage the machines this app monitors. "This machine" is always present (it is the
@@ -26,6 +27,8 @@ function Servers() {
   const [probe, setProbe] = useState(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState('');
 
   const handleCheck = async () => {
     setChecking(true);
@@ -64,6 +67,21 @@ function Servers() {
     setActive(target.id);
     if (!isAuthenticated(target.id)) navigate('/login');
     else navigate('/home');
+  };
+
+  // "Try again" for a built-in backend that did not start: ask the shell once more.
+  const handleRetry = async () => {
+    setRetrying(true);
+    setRetryError('');
+    try {
+      await initConnections();
+      const local = getTargets().find((t) => t.kind === 'local');
+      if (local?.available) handleUse(local);
+    } catch (err) {
+      setRetryError(err.message || 'Could not restart the built-in monitoring service.');
+    } finally {
+      setRetrying(false);
+    }
   };
 
   return (
@@ -118,6 +136,23 @@ function Servers() {
                       <span className="text-amber-500">login required</span>
                     )}
                   </div>
+                  {target.available === false && (
+                    <div className="mt-2 p-3 rounded-lg text-sm bg-red-50 text-red-700 border border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-900/50">
+                      <p>{target.error || 'The built-in monitoring service did not start.'}</p>
+                      <p className="mt-1">
+                        Restart the app if this keeps happening. Logs: {DESKTOP_LOG_HINT}
+                      </p>
+                      {retryError && <p className="mt-1 font-medium">{retryError}</p>}
+                      <button
+                        onClick={handleRetry}
+                        disabled={retrying}
+                        className="mt-2 px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white transition-colors disabled:opacity-70 flex items-center gap-2"
+                      >
+                        {retrying && <Loader2 size={14} className="animate-spin" />}
+                        Try again
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
