@@ -160,7 +160,8 @@ Wrong setup codes count toward the same per-address lockout as wrong passwords (
 else's bad guesses can lock you out briefly. Restarting the server, or setting the admin with
 `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD`, avoids it.
 
-Ten failed logins from one address lock that address out for five minutes. The
+Ten failed logins from one address lock that address out for five minutes (an IPv6
+/64 network counts as one address). The
 address is the one on the socket: `X-Forwarded-For` is deliberately not trusted, so
 behind a reverse proxy every client counts as the proxy and the lockout applies to
 everyone at once. Rate-limit at the proxy instead if that matters to you.

@@ -24,7 +24,7 @@ from modules.system_utils import (
 )
 from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
-from modules.login_limiter import LoginLimiter
+from modules.login_limiter import LoginLimiter, client_key
 from modules.body_limit import BodyLimitMiddleware
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
@@ -304,7 +304,7 @@ def register_user(
     else:
         # Wrong guesses share the login limiter, so the code cannot be brute-forced.
         # Even the desktop local token does not replace the code here.
-        client = request.client.host if request.client else "unknown"
+        client = client_key(request.client.host if request.client else "unknown")
         wait = login_limiter.seconds_blocked(client)
         if wait:
             raise HTTPException(
@@ -382,7 +382,7 @@ def login(
     """
     Verifies credentials and issues a JWT token.
     """
-    client = request.client.host if request.client else "unknown"
+    client = client_key(request.client.host if request.client else "unknown")
     # Counted before the slow password check, so guesses sent together are all counted.
     # A correct password clears the count below.
     wait = login_limiter.begin_attempt(client)

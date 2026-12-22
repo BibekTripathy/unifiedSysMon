@@ -1,10 +1,27 @@
 """In-memory limiter for failed logins, bounded in size and safe across threads."""
+import ipaddress
 import threading
 import time
 from collections import OrderedDict
 
 # Shared entry for addresses that do not fit in a full table of locked-out clients.
 OVERFLOW_KEY = "<overflow>"
+
+
+def client_key(address):
+    """
+    What the lockout counts for a client address. One IPv6 customer normally owns a
+    whole /64, so counting single addresses would let them use a new one per guess.
+    """
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])  # drop the zone, e.g. %eth0
+    except ValueError:
+        return address
+    if ip.version == 4:
+        return address
+    if ip.ipv4_mapped:  # an IPv4 client on a dual-stack socket
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network((ip, 64), strict=False))
 
 
 class LoginLimiter:
