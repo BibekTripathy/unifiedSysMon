@@ -13,9 +13,11 @@ CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 def strip_controls(value):
     """Text without control characters, for output that is not read as markup."""
-    return CONTROL_CHARS.sub("", str(value))
+    # A name that is not valid UTF-8 cannot be printed at all, so bad characters become "?".
+    text = str(value).encode("utf-8", errors="replace").decode("utf-8")
+    return CONTROL_CHARS.sub("", text)
 
 
 def safe_text(value):
-    """Text that `rich` prints literally: no control characters, markup escaped."""
+    """Text that `rich` prints literally: valid, no control characters, markup escaped."""
     return escape(strip_controls(value))
