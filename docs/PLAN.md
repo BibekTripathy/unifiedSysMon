@@ -713,3 +713,27 @@ does nothing for a target with no token or with the desktop's injected token.
 
 No automated test: S8 (workflows, checked with actionlint), S16 (lock files, checked by
 rerunning the audits and suites), S17 (`.dockerignore`; no Docker daemon here).
+
+### Follow-up after the independent review
+
+An operating system name does not have to be valid UTF-8. Python then holds the bad bytes as
+"lone surrogates" (`b"bad\xff"` becomes `"bad\udcff"`), which cannot be printed or sent. New
+test files only; one commit per fix.
+
+- **S26** (new) `backend/tests/security/test_invalid_names_api.py`: with such text in a process
+  name, user, exe path, command line or mount point, `/api/processes`, `/api/scan` and
+  `/api/metrics` answer 200 with a body that is valid UTF-8, each bad character replaced by `?`
+  and everything else (shape, other text such as `é` and `日本`) unchanged. Fixed in one place,
+  where the API turns its answers into JSON.
+- **S9 follow-up** `test_invalid_names_cli.py`: `safe_text` and `strip_controls` also replace bad
+  characters with `?`; `render_table`, `print_diff_report` and `generate_table` print such a name
+  to a strict UTF-8 stream without raising.
+- **S13 follow-up** `test_docs_paths_csp.py`: only the documentation pages themselves
+  (`/docs`, `/redoc`) go without a CSP; `/docsx`, `/docs/x` and `/redoc/x` have it.
+- **S11/S3 follow-up** `test_limiter_overflow.py`: when the table is full and a new address is
+  counted in the shared overflow entry, `begin_attempt` followed by `record_success` leaves that
+  entry as it was, so successful logins never lock anyone out. Failures there still add up to a
+  lockout, and a success gives back only its own attempt, not other people's failures.
+- **S15 follow-up** `desktop/src-tauri/src/http_guard_encoded_tests.rs`: `check_target` refuses a
+  path containing `%2f` or `%5c` in any letter case, anywhere, for example
+  `/api/info/..%2F..%2Fadmin`. Query strings are not affected.
