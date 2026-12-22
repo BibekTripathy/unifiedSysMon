@@ -177,6 +177,15 @@ def _load_secret_key() -> str:
 
 
 SECRET_KEY = _load_secret_key()
+
+# HS256 wants a key at least as long as its 32-byte output.
+MIN_SECRET_KEY_BYTES = 32
+
+
+def is_weak_secret_key(key: str) -> bool:
+    return len(key.encode("utf-8")) < MIN_SECRET_KEY_BYTES
+
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # one week
 

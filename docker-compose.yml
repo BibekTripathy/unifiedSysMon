@@ -40,7 +40,8 @@ services:
     environment:
       # Set this to a long random string. If you leave it out, a key is generated into
       # the /data volume on first run, which is fine as long as that volume persists.
-      # UNIFIEDSYSMON_SECRET_KEY: "change-me"
+      # To generate one, run `openssl rand -hex 32` and paste the result between the quotes.
+      # UNIFIEDSYSMON_SECRET_KEY: ""
       UNIFIEDSYSMON_DATA_DIR: /data
       # UNIFIEDSYSMON_PORT: "8000"
       # First account: the first start prints a setup code in `docker logs system-monitor`.

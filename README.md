@@ -254,7 +254,7 @@ Both the container and the binary read:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UNIFIEDSYSMON_SECRET_KEY` | generated into the data dir | JWT signing key |
+| `UNIFIEDSYSMON_SECRET_KEY` | generated into the data dir | JWT signing key; use at least 32 random bytes (`openssl rand -hex 32`), a shorter one is logged as an error |
 | `UNIFIEDSYSMON_DATA_DIR` | per-user app data dir | database, key and logs |
 | `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind; the privileged compose file sets `127.0.0.1` |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |

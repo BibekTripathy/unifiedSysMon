@@ -41,6 +41,7 @@ models.Base.metadata.create_all(bind=engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    warn_if_secret_key_is_weak()
     db = SessionLocal()
     try:
         bootstrap_accounts(db)
@@ -215,6 +216,18 @@ def get_instance_info(db: Session = Depends(get_db)):
 
 MIN_PASSWORD_LENGTH = 8
 _register_lock = threading.Lock()
+
+
+def warn_if_secret_key_is_weak() -> None:
+    """
+    Only warns: refusing or replacing the key would log everyone out. The key itself
+    is never logged.
+    """
+    if settings.is_weak_secret_key(settings.SECRET_KEY):
+        logger.error(
+            "UNIFIEDSYSMON_SECRET_KEY is shorter than %d bytes, so login tokens can be "
+            "forged. Use a long random value (openssl rand -hex 32) or remove it to have "
+            "one generated. Changing the key logs everyone out.", settings.MIN_SECRET_KEY_BYTES)
 
 
 def bootstrap_accounts(db: Session) -> None:
