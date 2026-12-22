@@ -20,6 +20,8 @@
 
 mod http_guard;
 #[cfg(test)]
+mod http_guard_paths_tests;
+#[cfg(test)]
 mod http_guard_tests;
 
 use std::collections::HashMap;
@@ -114,8 +116,8 @@ struct HttpResponse {
     body: String,
 }
 
-/// Perform one HTTP request on the UI's behalf. Only unifiedSysMon API calls are
-/// allowed (see `http_guard`), so a compromised page cannot use this as a proxy.
+/// Perform one HTTP request on the UI's behalf. Only this app's endpoints are allowed
+/// (see `http_guard`), so a compromised page cannot use this as a general proxy.
 #[tauri::command]
 async fn http_request(req: HttpRequest) -> Result<HttpResponse, String> {
     let url = check_target(&req.url)?;
