@@ -194,7 +194,8 @@ def get_current_user(
 
     # Desktop shortcut: constant-time compare, loopback only.
     if settings.LOCAL_TOKEN and _is_loopback(request):
-        if _secrets.compare_digest(token, settings.LOCAL_TOKEN):
+        # Bytes, because compare_digest raises on non-ASCII text.
+        if _secrets.compare_digest(token.encode(), settings.LOCAL_TOKEN.encode()):
             return LocalUser()
 
     try:
