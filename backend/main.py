@@ -601,11 +601,27 @@ else:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_dist = os.path.join(base_dir, "..", "frontend", "dist")
 
+def list_built_files(root):
+    """{"path/in/url": file on disk} for every file of the frontend build."""
+    files = {}
+    for folder, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            # A link in the build that points outside it is left out.
+            if os.path.realpath(path).startswith(root + os.sep):
+                files[os.path.relpath(path, root).replace(os.sep, "/")] = path
+    return files
+
+
 if os.path.exists(frontend_dist):
     app.mount("/assets", StaticFiles(directory=os.path.join(frontend_dist, "assets")), name="assets")
     
     _dist_root = os.path.realpath(frontend_dist)
     _index_file = os.path.join(_dist_root, "index.html")
+    # Listed once at startup. Request text is only looked up here and never becomes part
+    # of a file system path: on Windows just resolving \\\\host\\share connects to that
+    # host, and `..` could read files outside the build, such as the signing key.
+    _built_files = list_built_files(_dist_root)
 
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
@@ -613,16 +629,8 @@ if os.path.exists(frontend_dist):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
 
-        # The requested path is resolved and then checked to be inside the build
-        # directory. Without this, `GET /../../backend/settings.py` reads any file
-        # the process can - including the signing key, which is a full auth bypass.
-        candidate = os.path.realpath(os.path.join(_dist_root, full_path))
-        inside = candidate == _dist_root or candidate.startswith(_dist_root + os.sep)
-
-        if full_path and inside and os.path.isfile(candidate):
-            return FileResponse(candidate)
-        # Anything else is a client-side route: hand back the SPA shell.
-        return FileResponse(_index_file)
+        # Anything that is not a built file is a client-side route: hand back the SPA shell.
+        return FileResponse(_built_files.get(full_path, _index_file))
 
 if __name__ == "__main__":
     # Development entrypoint. The packaged binary and the desktop sidecar go through
