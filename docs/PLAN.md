@@ -635,3 +635,129 @@ no imports from other app files, so plain node can import it.
 7. A process with `None` fields can't blank the Processes tab or make `/api/processes` fail.
 8. `npm test`, `npm run lint`, `npm run build` and `python -m pytest` pass. The 1.2 and 1.4
    checks print nothing.
+
+---
+
+## Security audit 3: fixes
+
+Source: `SECURITY_AUDIT.md`. One commit per fix, containing the fix and its new test file.
+Tests are written first from this section, by an agent that does not implement.
+
+### Interfaces the tests use
+
+**Backend** (new folder `backend/tests/security/`, one file per fix, plus `__init__.py`)
+
+- **S1** `test_static_paths.py`: no request text reaches the file system. For
+  `/%5C%5Cevil%5Cshare%5Ca`, `/%2F%2Fevil/share/a` and `/C:%5CWindows%5Cwin.ini` the answer is
+  200 with the index shell, and `os.path.realpath`, `os.path.isfile` and `os.stat` (patched to
+  record, then call the original) never see a path containing `evil` or `win.ini`. Files that
+  exist in the build when the app is imported are still served.
+- **S2** `test_proxy_headers.py`: `server.main([...])` calls `uvicorn.run` (patched to record)
+  with `proxy_headers=False`.
+- **S3** `test_parallel_logins.py`: `LoginLimiter.begin_attempt(address) -> int` returns the
+  seconds left if blocked; otherwise it counts one attempt and returns 0, in one locked step.
+  `record_success(address)` clears the count. After `max_failures` calls the next one is
+  blocked. With many simultaneous wrong logins from one address, at most
+  `main.MAX_LOGIN_FAILURES` get 401 and the rest 429.
+- **S4** `test_body_limit.py`: `main.MAX_BODY_BYTES == 1024 * 1024`. A body over it gets 413
+  `{"detail": "Request body too large"}`, with or without a `Content-Length`, without a login,
+  and without reading the rest of the body. A normal request is unaffected.
+- **S5** `test_logout.py`: `POST /api/logout` needs a login and answers 200
+  `{"msg": "Logged out"}`; that token then gets 401 everywhere, including re-encoded variants
+  of it whose signature still verifies. Another session of the same user keeps working, even
+  when both logins happened in the same second. The desktop token gets 200 and keeps working.
+  Tokens issued before this change (no `jti`) work and can be logged out. Table:
+  `revoked_tokens`, model `models.RevokedToken`; rows whose token has expired are removed at
+  the next logout. `users` is unchanged.
+- **S6** `test_long_passwords.py`: `auth.MAX_PASSWORD_BYTES == 72`. `auth.verify_password`
+  compares the first 72 bytes and never raises for long input. Login with a long wrong
+  password is 401 and counts toward the lockout. Registering with more than 72 bytes (UTF-8,
+  not characters) is 400. `main.bootstrap_accounts` with a longer admin password logs an error,
+  creates nothing and does not raise.
+- **S7** `test_weak_secret_key.py`: `settings.is_weak_secret_key(key) -> bool`, true under 32
+  bytes. `main.warn_if_secret_key_is_weak()` logs one error naming `UNIFIEDSYSMON_SECRET_KEY`
+  (never the key) when `settings.SECRET_KEY` is weak and nothing otherwise; startup calls it.
+- **S9** `test_cli_output.py`: `modules.display.safe_text(value) -> str` turns any value into
+  text, removes control characters (C0, DEL, C1) and escapes rich markup.
+  `portScanner.render_table` (basic and detailed), `portScanner.print_diff_report` and
+  `modules.monitor.generate_table` print a process named `[/x]` literally and never emit ESC
+  from data; `describe_changes` lines contain no control characters.
+- **S11** `test_ipv6_lockout.py`: `modules.login_limiter.client_key(address) -> str`. IPv4 and
+  non-addresses unchanged; IPv4-mapped IPv6 becomes the IPv4 address; other IPv6 (zone removed)
+  becomes its /64. Guesses from different addresses in one /64 share a lockout; a different /64
+  does not.
+- **S12** `test_username_timing.py`: a login for an unknown user calls `auth.verify_password`
+  exactly once, like one for a known user. No timing assertions.
+- **S13** `test_security_headers.py`: every response has `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; `/api/...` also
+  `Cache-Control: no-store` (errors included). Frontend pages have a
+  `Content-Security-Policy` with `default-src 'self'`, `script-src 'self'`,
+  `object-src 'none'`, `frame-ancestors 'none'`, a `connect-src` allowing `http:` and `https:`
+  (the browser UI calls other servers), Google Fonts allowed for style and font, and no
+  `unsafe-inline` or `unsafe-eval`. `/docs` and `/redoc` have no CSP.
+- **S14** `test_desktop_browser_access.py`: `main.configure_browser_access(app, desktop)` adds
+  the middleware to any FastAPI app. `desktop=True`: no `Access-Control-Allow-Origin`, and a
+  `Host` other than `127.0.0.1`, `localhost` or `[::1]` (any port) gets 400. `desktop=False`:
+  CORS as before and any `Host` accepted.
+- **S18** `test_non_ascii_token.py`: `Authorization: Bearer` with non-ASCII bytes gets 401.
+
+**Frontend** `frontend/tests/sign-out.test.mjs` (S5): `services/session.js` exports
+`async signOut(id)`. It forgets the token at once, then sends `POST <target url>/api/logout`
+with the old token. It never throws (server gone, or an older server answering 404 or 405), and
+does nothing for a target with no token or with the desktop's injected token.
+
+**Desktop** `desktop/src-tauri/src/http_guard_paths_tests.rs` (S15): `check_target` accepts only
+`/api/<name>` and `/api/<name>/...` for `info`, `login`, `logout`, `register`, `scan`, `metrics`,
+`processes`, `docker`, `netscan`. `/api/v1/secrets`, `/api/`, `/api/information` and
+`/api/info/../v1` are refused.
+
+No automated test: S8 (workflows, checked with actionlint), S16 (lock files, checked by
+rerunning the audits and suites), S17 (`.dockerignore`; no Docker daemon here).
+
+### Follow-up after the independent review
+
+An operating system name does not have to be valid UTF-8. Python then holds the bad bytes as
+"lone surrogates" (`b"bad\xff"` becomes `"bad\udcff"`), which cannot be printed or sent. New
+test files only; one commit per fix.
+
+- **S26** (new) `backend/tests/security/test_invalid_names_api.py`: with such text in a process
+  name, user, exe path, command line or mount point, `/api/processes`, `/api/scan` and
+  `/api/metrics` answer 200 with a body that is valid UTF-8, each bad character replaced by `?`
+  and everything else (shape, other text such as `é` and `日本`) unchanged. Fixed in one place,
+  where the API turns its answers into JSON.
+- **S9 follow-up** `test_invalid_names_cli.py`: `safe_text` and `strip_controls` also replace bad
+  characters with `?`; `render_table`, `print_diff_report` and `generate_table` print such a name
+  to a strict UTF-8 stream without raising.
+- **S13 follow-up** `test_docs_paths_csp.py`: only the documentation pages themselves
+  (`/docs`, `/redoc`) go without a CSP; `/docsx`, `/docs/x` and `/redoc/x` have it.
+- **S11/S3 follow-up** `test_limiter_overflow.py`: when the table is full and a new address is
+  counted in the shared overflow entry, `begin_attempt` followed by `record_success` leaves that
+  entry as it was, so successful logins never lock anyone out. Failures there still add up to a
+  lockout, and a success gives back only its own attempt, not other people's failures.
+- **S15 follow-up** `desktop/src-tauri/src/http_guard_encoded_tests.rs`: `check_target` refuses a
+  path containing `%2f` or `%5c` in any letter case, anywhere, for example
+  `/api/info/..%2F..%2Fadmin`. Query strings are not affected.
+
+### Decisions approved by Bibek after the audit
+
+- **S19** The desktop token works in desktop mode only. `get_current_user` checks
+  `settings.IS_DESKTOP` on every request. In server mode the token gets 401 even from loopback.
+  `main.warn_if_local_token_is_ignored()` logs one warning that names
+  `UNIFIEDSYSMON_LOCAL_TOKEN` (never its value) when the token is set in server mode, and nothing
+  otherwise; startup calls it. New tests: `backend/tests/security/test_local_token_mode.py`.
+  The frozen tests that describe the desktop token now say they run in desktop mode, with
+  `monkeypatch.setattr(settings, "IS_DESKTOP", True)`; their assertions do not change. Logged in
+  `docs/test-failures.md`.
+- **S21** `/docs`, `/redoc` and `/openapi.json` are off outside development.
+  `settings.DOCS_ENABLED` is false only when `UNIFIEDSYSMON_DOCS` is `0`. `server.py`, which
+  starts the desktop sidecar, the Docker image and the headless binary, sets it to `0` unless it
+  is already set, so `UNIFIEDSYSMON_DOCS=1` brings the pages back and `uvicorn main:app` keeps
+  them. When off, those paths are ordinary frontend routes: they answer with the app's page and
+  its CSP. New tests: `backend/tests/security/test_docs_setting.py` (separate processes, because
+  the app is built at import; one goes through `server.main` with `uvicorn.run` replaced).
+- **S22, warning only** The login page warns before a password is sent over plain HTTP.
+  `frontend/src/services/plainHttp.js` exports `sendsPasswordInClear(url)`: true for an `http:`
+  address whose host is not loopback (`localhost`, `127.0.0.0/8`, `[::1]`), false for `https:`,
+  loopback, and anything empty or not a URL. The page passes the target's address, or its own
+  origin when the target has none. It only informs: logging in still works. New tests:
+  `frontend/tests/plain-http.test.mjs`. The default bind address stays `0.0.0.0`.

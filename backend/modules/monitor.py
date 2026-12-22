@@ -11,6 +11,7 @@ from rich.markup import escape
 from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
 from modules.comparator import compare_scans
+from modules.display import safe_text, strip_controls
 from utils.logger import logger
 
 
@@ -26,7 +27,10 @@ def format_endpoint(entry):
 
 
 def describe_changes(added, removed, changed):
-    """One plain-text line per change, no markup or timestamp."""
+    """One plain-text line per change, no markup or timestamp.
+
+    Control characters are removed here; markup is escaped by whoever prints the line.
+    """
     lines = []
     for p in added:
         lines.append(f"[+] New port found: {format_endpoint(p)} ({p.get('process_name', 'unknown')})")
@@ -34,7 +38,7 @@ def describe_changes(added, removed, changed):
         lines.append(f"[-] Port closed: {format_endpoint(p)} ({p.get('process_name', 'unknown')})")
     for p in changed:
         lines.append(f"[~] {format_endpoint(p)} changed: {p['old_process']} -> {p['new_process']}")
-    return lines
+    return [strip_controls(line) for line in lines]
 
 
 def generate_table(data):
@@ -62,9 +66,11 @@ def generate_table(data):
             d.get("username", d.get("user", "Unknown")),
             str(d.get("pid", "N/A")),
         ]
-        
+        # every value comes from the system, so make all of them safe before adding colour
+        row_data = [safe_text(value) for value in row_data]
+
         colour = SCOPE_COLOURS.get(d.get("scope"), "white")
-        row_data[3] = f"[{colour}]{escape(row_data[3])}[/{colour}]"
+        row_data[3] = f"[{colour}]{row_data[3]}[/{colour}]"
 
         table.add_row(*row_data)
 

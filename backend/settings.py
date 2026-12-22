@@ -177,10 +177,19 @@ def _load_secret_key() -> str:
 
 
 SECRET_KEY = _load_secret_key()
+
+# HS256 wants a key at least as long as its 32-byte output.
+MIN_SECRET_KEY_BYTES = 32
+
+
+def is_weak_secret_key(key: str) -> bool:
+    return len(key.encode("utf-8")) < MIN_SECRET_KEY_BYTES
+
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # one week
 
-# Shared secret for the desktop shell. Only honoured for loopback requests.
+# Shared secret for the desktop shell. Only honoured in desktop mode, for loopback requests.
 LOCAL_TOKEN = env("LOCAL_TOKEN")
 
 # First-run setup code. Whoever reaches a fresh server first must not be able to claim
@@ -221,6 +230,10 @@ SETUP_CODE_REJECTED = bool(_configured_setup_code) and SETUP_CODE != _configured
 # Optional: create the first admin account at startup instead of using the setup code.
 ADMIN_USERNAME = env("ADMIN_USERNAME")
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
+
+# The API documentation pages (/docs, /redoc, /openapi.json). server.py turns them off
+# unless asked for, so only `uvicorn main:app` has them by default.
+DOCS_ENABLED = env("DOCS") != "0"
 
 # Optional override for where the built frontend lives (used by tests and custom installs).
 FRONTEND_DIST = env("FRONTEND_DIST")

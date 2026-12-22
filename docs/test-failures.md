@@ -94,3 +94,30 @@ after the full suite has been rerun.
 - **Root cause:** `build_plan` expands every IP literal and CIDR in its first pass but only checks the total against `MAX_HOSTS` in the final assembly loop, after the hostname lookups. Literals over the limit therefore wait for DNS first.
 - **Planned fix:** in the first pass keep a running set of distinct literal addresses and raise `ScanTooLarge` as soon as it exceeds `MAX_HOSTS`, before any lookup. Also clamp `lookup_deadline` to `MAX_LOOKUP_DEADLINE_SECONDS` inside `build_plan` so a direct call with `inf` cannot raise `OverflowError`.
 - **Result:** all 5 tests in `test_literal_host_limit.py` pass after the fix; full backend suite 505 passed.
+
+## 2026-12-22 · security audit (S19) · desktop token tests (authorised change)
+
+- **Tests:** in `backend/tests/test_auth.py`, `backend/tests/security/test_non_ascii_token.py` and
+  `backend/tests/security/test_logout.py`, the tests that use the desktop token.
+- **Command:** `cd backend && python -m pytest`
+- **Error:** none: this is an owner-approved change to frozen tests, not a failure.
+- **Root cause:** these tests run in server mode and expect the desktop token to be accepted there.
+  The audit (S19) recommended refusing it in server mode. Bibek (owner) was told that a frozen test
+  expects the old behaviour and needs approval, and answered that the recommendations are fine and
+  to go ahead. The question named `test_auth.py:164`; the other two files describe the same
+  behaviour.
+- **Planned fix:** each of these tests sets desktop mode first; every assertion stays as it was.
+- **Result:** all three files pass after 484cd63; full backend suite 745 passed.
+
+## 2026-12-22 · security audit (S21) · test harness fault found before hand-over
+
+- **Tests:** `backend/tests/security/test_docs_setting.py::test_server_py_turns_the_docs_off[server]`
+  and `[desktop]`.
+- **Command:** `cd backend && python -m pytest tests/security/test_docs_setting.py` in a scratch copy of
+  the backend with a throwaway implementation, run to check that the new tests can pass.
+- **Error:** both failed: the documentation pages were still served after `server.main`.
+- **Root cause:** a fault in the test. Its child script ran `import settings` at the top, before
+  `server.main` had set the environment, so `settings` was already loaded with the wrong values.
+- **Planned fix:** import `settings` inside `look()`, after the app has been started. The branch was
+  not pushed or handed over, so the test author redid the commit; no assertion changes.
+- **Result:** all 7 tests in the file pass after fc8267d; full backend suite 745 passed.

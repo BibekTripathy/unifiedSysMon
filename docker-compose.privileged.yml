@@ -29,7 +29,8 @@ services:
     environment:
       # Set this to a long random string. If you leave it out, a key is generated into
       # the /data volume on first run, which is fine as long as that volume persists.
-      # UNIFIEDSYSMON_SECRET_KEY: "change-me"
+      # To generate one, run `openssl rand -hex 32` and paste the result between the quotes.
+      # UNIFIEDSYSMON_SECRET_KEY: ""
       UNIFIEDSYSMON_DATA_DIR: /data
       # Listens on this machine only. Set it to "0.0.0.0" to listen on all interfaces, and
       # only then behind the app's login, ideally with a reverse proxy (TLS) or a tunnel/VPN.

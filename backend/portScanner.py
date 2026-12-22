@@ -14,6 +14,7 @@ from rich.table import Table
 from modules.scanner import scan_listening_ports
 from modules.mapper import processes_map
 from modules.comparator import load_scan_from_file, compare_scans
+from modules.display import safe_text
 from modules.monitor import start_monitor, SCOPE_COLOURS, format_endpoint
 from utils.logger import logger
 import settings
@@ -82,6 +83,9 @@ def render_table(data, detailed=False):
                 ]
             )
 
+        # every value comes from the system, so make all of them safe before adding colour
+        row_data = [safe_text(value) for value in row_data]
+
         # colour code according to scope (plain under --no-color)
         scope = d.get("scope", "")
         row_data[3] = markup(row_data[3], SCOPE_COLOURS.get(scope, "white"))
@@ -107,22 +111,23 @@ def print_diff_report(added, removed, changed):
     for p in added:
         table.add_row(
             markup("[+] New", "green"),
-            format_endpoint(p),
-            f"Process: {p.get('process_name', 'N/A')}",
+            safe_text(format_endpoint(p)),
+            safe_text(f"Process: {p.get('process_name', 'N/A')}"),
         )
 
     for p in removed:
         table.add_row(
             markup("[-] Closed", "red"),
-            format_endpoint(p),
-            f"Was: {p.get('process_name', 'N/A')}",
+            safe_text(format_endpoint(p)),
+            safe_text(f"Was: {p.get('process_name', 'N/A')}"),
         )
 
     for p in changed:
         table.add_row(
             markup("[~] Changed", "yellow"),
-            format_endpoint(p),
-            f"{p['old_process']} -> {p['new_process']}",
+            safe_text(format_endpoint(p)),
+            # escape the joined text: two halves can form a tag together
+            safe_text(f"{p['old_process']} -> {p['new_process']}"),
         )
 
     console.print(table)

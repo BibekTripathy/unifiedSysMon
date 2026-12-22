@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from typing import Literal
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import jwt
 import psutil
@@ -23,7 +24,11 @@ from modules.system_utils import (
 )
 from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
-from modules.login_limiter import LoginLimiter
+from modules.login_limiter import LoginLimiter, client_key
+from modules.body_limit import BodyLimitMiddleware
+from modules.security_headers import add_security_headers
+from modules.loopback_host import LoopbackHostMiddleware
+from modules.safe_json import SafeJSONResponse
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
                                   DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
@@ -40,6 +45,8 @@ models.Base.metadata.create_all(bind=engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    warn_if_secret_key_is_weak()
+    warn_if_local_token_is_ignored()
     db = SessionLocal()
     try:
         bootstrap_accounts(db)
@@ -55,6 +62,11 @@ app = FastAPI(
     title="Unified Monitor API",
     description="API for monitoring ports and system stats",
     version=settings.APP_VERSION,
+    default_response_class=SafeJSONResponse,
+    # None removes a page; its path then behaves like any other frontend route.
+    docs_url="/docs" if settings.DOCS_ENABLED else None,
+    redoc_url="/redoc" if settings.DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if settings.DOCS_ENABLED else None,
 )
 
 
@@ -94,6 +106,13 @@ def _docker_unavailable(request: Request, exc: Exception):
     return _error(503, "Docker is not available")
 
 
+# The largest real request (a network scan) is about 5 KB.
+MAX_BODY_BYTES = 1024 * 1024
+
+# Added first, so it is the innermost layer: CORS wraps it and browsers can read the 413.
+app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_BODY_BYTES)
+
+
 # Catch-all for unexpected errors. An `Exception` handler would run in Starlette's
 # outermost ServerErrorMiddleware, outside CORS, so browsers would see the 500 as an
 # opaque network error. This middleware is added before CORSMiddleware, which makes
@@ -109,18 +128,37 @@ async def _unexpected_errors(request: Request, call_next):
         return _error(500, "Internal server error")
 
 
-# Configure CORS (added after the catch-all above, so it is the outer layer)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def configure_browser_access(app: FastAPI, desktop: bool) -> None:
+    """Decides what web pages in a browser may do with this backend."""
+    if desktop:
+        # The desktop UI calls through the Tauri shell, not the browser, so no web page
+        # has any reason to reach this backend: no CORS, and loopback names only.
+        app.add_middleware(LoopbackHostMiddleware)
+    else:
+        # The browser UI calls other servers when you switch between them.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+
+# Added after the catch-all above, so CORS wraps it.
+configure_browser_access(app, settings.IS_DESKTOP)
+
+
+# Added last, so it is the outer layer and also covers errors and CORS preflights.
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    add_security_headers(request.url.path, response.headers)
+    return response
 
 # OAuth2 setup: This tells FastAPI where the client should go to get a token.
-# It makes the Swagger UI (/docs) automatically support an "Authorize" button.
-# auto_error=False so a missing header falls through to the desktop token check below
+# It makes the Swagger UI (/docs, when turned on) automatically support an "Authorize" button.
+# auto_error=False so a missing header falls through to the token check below
 # instead of being rejected before we get a look at it.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login", auto_error=False)
 
@@ -128,9 +166,10 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login", auto_error=False)
 class LocalUser:
     """
     Stand-in identity for the desktop app. The Tauri shell starts the backend with a
-    random UNIFIEDSYSMON_LOCAL_TOKEN, which is accepted only on loopback connections --
-    so the person sitting at the machine is not asked to register an account to look
-    at their own system, while every remote deployment still requires a JWT login.
+    random UNIFIEDSYSMON_LOCAL_TOKEN, which is accepted only in desktop mode and only on
+    loopback connections -- so the person sitting at the machine is not asked to register
+    an account to look at their own system, while every server deployment still requires
+    a JWT login.
     """
     id = 0
     username = "local"
@@ -161,9 +200,11 @@ def get_current_user(
     if not token:
         raise credentials_exception
 
-    # Desktop shortcut: constant-time compare, loopback only.
-    if settings.LOCAL_TOKEN and _is_loopback(request):
-        if _secrets.compare_digest(token, settings.LOCAL_TOKEN):
+    # Desktop shortcut: constant-time compare, desktop mode and loopback only. In server
+    # mode a reverse proxy on the same machine makes every caller look like loopback.
+    if settings.IS_DESKTOP and settings.LOCAL_TOKEN and _is_loopback(request):
+        # Bytes, because compare_digest raises on non-ASCII text.
+        if _secrets.compare_digest(token.encode(), settings.LOCAL_TOKEN.encode()):
             return LocalUser()
 
     try:
@@ -173,6 +214,9 @@ def get_current_user(
         if username is None:
             raise credentials_exception
     except jwt.PyJWTError:
+        raise credentials_exception
+
+    if db.get(models.RevokedToken, auth.token_fingerprint(token)) is not None:
         raise credentials_exception
         
     # Check if the user actually exists in the database
@@ -209,6 +253,29 @@ MIN_PASSWORD_LENGTH = 8
 _register_lock = threading.Lock()
 
 
+def warn_if_secret_key_is_weak() -> None:
+    """
+    Only warns: refusing or replacing the key would log everyone out. The key itself
+    is never logged.
+    """
+    if settings.is_weak_secret_key(settings.SECRET_KEY):
+        logger.error(
+            "UNIFIEDSYSMON_SECRET_KEY is shorter than %d bytes, so login tokens can be "
+            "forged. Use a long random value (openssl rand -hex 32) or remove it to have "
+            "one generated. Changing the key logs everyone out.", settings.MIN_SECRET_KEY_BYTES)
+
+
+def warn_if_local_token_is_ignored() -> None:
+    """
+    Tells an operator who set the desktop token on a server why it gets 401. The token
+    itself is never logged.
+    """
+    if settings.LOCAL_TOKEN and not settings.IS_DESKTOP:
+        logger.warning(
+            "UNIFIEDSYSMON_LOCAL_TOKEN is set but ignored: it works in desktop mode only. "
+            "Log in with an account instead.")
+
+
 def bootstrap_accounts(db: Session) -> None:
     """
     Run at startup. On a fresh server, create the admin from the environment if it is
@@ -224,15 +291,20 @@ def bootstrap_accounts(db: Session) -> None:
         username = settings.ADMIN_USERNAME
         password = settings.ADMIN_PASSWORD
         if username and password:
-            if len(password) >= MIN_PASSWORD_LENGTH:
+            if len(password) < MIN_PASSWORD_LENGTH:
+                logger.error(
+                    "UNIFIEDSYSMON_ADMIN_PASSWORD is shorter than %d characters; "
+                    "no admin account was created.", MIN_PASSWORD_LENGTH)
+            elif len(password.encode("utf-8")) > auth.MAX_PASSWORD_BYTES:
+                logger.error(
+                    "UNIFIEDSYSMON_ADMIN_PASSWORD is longer than %d bytes; "
+                    "no admin account was created.", auth.MAX_PASSWORD_BYTES)
+            else:
                 db.add(models.User(username=username,
                                    hashed_password=auth.get_password_hash(password)))
                 db.commit()
                 logger.warning("Admin account '%s' was created from the environment.", username)
                 return
-            logger.error(
-                "UNIFIEDSYSMON_ADMIN_PASSWORD is shorter than %d characters; "
-                "no admin account was created.", MIN_PASSWORD_LENGTH)
         elif username or password:
             logger.error(
                 "Set both UNIFIEDSYSMON_ADMIN_USERNAME and UNIFIEDSYSMON_ADMIN_PASSWORD "
@@ -274,7 +346,7 @@ def register_user(
     else:
         # Wrong guesses share the login limiter, so the code cannot be brute-forced.
         # Even the desktop local token does not replace the code here.
-        client = request.client.host if request.client else "unknown"
+        client = client_key(request.client.host if request.client else "unknown")
         wait = login_limiter.seconds_blocked(client)
         if wait:
             raise HTTPException(
@@ -297,6 +369,11 @@ def register_user(
         raise HTTPException(
             status_code=400,
             detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
+        )
+    if len(form_data.password.encode("utf-8")) > auth.MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be at most {auth.MAX_PASSWORD_BYTES} bytes.",
         )
 
     # Hash outside the lock: it is slow and needs no shared state.
@@ -347,8 +424,10 @@ def login(
     """
     Verifies credentials and issues a JWT token.
     """
-    client = request.client.host if request.client else "unknown"
-    wait = login_limiter.seconds_blocked(client)
+    client = client_key(request.client.host if request.client else "unknown")
+    # Counted before the slow password check, so guesses sent together are all counted.
+    # A correct password clears the count below.
+    wait = login_limiter.begin_attempt(client)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -358,9 +437,10 @@ def login(
     # Find user in DB
     user = db.query(models.User).filter(models.User.username == form_data.username).first()
     
-    # Check if user exists and password is correct
-    if not user or not auth.verify_password(form_data.password, user.hashed_password):
-        login_limiter.record_failure(client)
+    # Always check a password, even with no such user, so both take the same time.
+    hashed = user.hashed_password if user else auth.DUMMY_PASSWORD_HASH
+    password_ok = auth.verify_password(form_data.password, hashed)
+    if not user or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -373,6 +453,28 @@ def login(
     access_token = auth.create_access_token(data={"sub": user.username})
     
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.post("/api/logout")
+def logout(
+    current_user=Depends(get_current_user),
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+):
+    """Ends this one session: the token is refused from now on. Other logins stay."""
+    # The desktop token is not a login session, so there is nothing to end.
+    if not getattr(current_user, "is_local", False):
+        # get_current_user has already verified the token.
+        payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+        # Expired tokens are refused anyway, so their rows are no longer needed.
+        db.query(models.RevokedToken).filter(models.RevokedToken.expires_at <= time.time()).delete()
+        db.merge(models.RevokedToken(token_hash=auth.token_fingerprint(token),
+                                     expires_at=payload.get("exp")))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # the same token was logged out by another request just now
+    return {"msg": "Logged out"}
 
 
 # --- PROTECTED ENDPOINTS ---
@@ -569,11 +671,27 @@ else:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     frontend_dist = os.path.join(base_dir, "..", "frontend", "dist")
 
+def list_built_files(root):
+    """{"path/in/url": file on disk} for every file of the frontend build."""
+    files = {}
+    for folder, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            # A link in the build that points outside it is left out.
+            if os.path.realpath(path).startswith(root + os.sep):
+                files[os.path.relpath(path, root).replace(os.sep, "/")] = path
+    return files
+
+
 if os.path.exists(frontend_dist):
     app.mount("/assets", StaticFiles(directory=os.path.join(frontend_dist, "assets")), name="assets")
     
     _dist_root = os.path.realpath(frontend_dist)
     _index_file = os.path.join(_dist_root, "index.html")
+    # Listed once at startup. Request text is only looked up here and never becomes part
+    # of a file system path: on Windows just resolving \\\\host\\share connects to that
+    # host, and `..` could read files outside the build, such as the signing key.
+    _built_files = list_built_files(_dist_root)
 
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
@@ -581,18 +699,12 @@ if os.path.exists(frontend_dist):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
 
-        # The requested path is resolved and then checked to be inside the build
-        # directory. Without this, `GET /../../backend/settings.py` reads any file
-        # the process can - including the signing key, which is a full auth bypass.
-        candidate = os.path.realpath(os.path.join(_dist_root, full_path))
-        inside = candidate == _dist_root or candidate.startswith(_dist_root + os.sep)
-
-        if full_path and inside and os.path.isfile(candidate):
-            return FileResponse(candidate)
-        # Anything else is a client-side route: hand back the SPA shell.
-        return FileResponse(_index_file)
+        # Anything that is not a built file is a client-side route: hand back the SPA shell.
+        return FileResponse(_built_files.get(full_path, _index_file))
 
 if __name__ == "__main__":
     # Development entrypoint. The packaged binary and the desktop sidecar go through
     # server.py instead, which parses CLI flags before this module is imported.
-    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN, log_config=uvicorn_log_config())
+    # proxy_headers=False for the same reason as in server.py: X-Forwarded-For is not trusted.
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN,
+                log_config=uvicorn_log_config(), proxy_headers=False)

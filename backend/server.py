@@ -70,7 +70,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(prog="unifiedsysmon-backend", description="Unified system monitor backend")
     parser.add_argument("--host", default=None, help="interface to bind (default: 127.0.0.1 in desktop mode, 0.0.0.0 otherwise)")
     parser.add_argument("--port", type=int, default=None, help="port to bind, or 0 to pick a free one")
-    parser.add_argument("--mode", choices=["server", "desktop"], default=None, help="desktop mode trusts --local-token on loopback")
+    parser.add_argument("--mode", choices=["server", "desktop"], default=None, help="desktop mode trusts --local-token on loopback; server mode ignores the token")
     parser.add_argument("--local-token", default=None, help="fallback for UNIFIEDSYSMON_LOCAL_TOKEN (visible in the process list; prefer the environment variable)")
     parser.add_argument("--data-dir", default=None, help="where to keep the database, logs and signing key")
     parser.add_argument("--open", action="store_true", help="open the UI in the default browser once the server is up")
@@ -90,6 +90,10 @@ def main(argv=None) -> int:
         os.environ["UNIFIEDSYSMON_DATA_DIR"] = args.data_dir
     if args.host:
         os.environ["UNIFIEDSYSMON_HOST"] = args.host
+    # Installed copies do not publish the API documentation; UNIFIEDSYSMON_DOCS=1 does.
+    # An empty value counts as not set, like every other variable.
+    if not os.environ.get("UNIFIEDSYSMON_DOCS"):
+        os.environ["UNIFIEDSYSMON_DOCS"] = "0"
 
     port = args.port if args.port is not None else int(os.environ.get("UNIFIEDSYSMON_PORT") or os.environ.get("PORTSCANNER_PORT") or "8000")
     if port == 0:
@@ -121,7 +125,10 @@ def main(argv=None) -> int:
     if args.open:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
 
-    uvicorn.run(app, host=host, port=port, log_level="info", log_config=uvicorn_log_config())
+    # proxy_headers=False: otherwise a caller on loopback could choose the address the
+    # login lockout counts just by sending X-Forwarded-For.
+    uvicorn.run(app, host=host, port=port, log_level="info", log_config=uvicorn_log_config(),
+                proxy_headers=False)
     return 0
 
 

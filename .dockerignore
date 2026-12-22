@@ -1,0 +1,28 @@
+# Keeps local data and build leftovers out of the image. A developer's database or
+# signing key copied into it would ship real accounts to whoever runs the image.
+.git
+.claude
+
+# databases, keys, settings and logs
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.key
+**/.env*
+**/*.log
+**/logs
+
+# installed packages and caches
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.venv
+**/venv
+**/env
+
+# not used by the image (the frontend is built inside it)
+frontend/dist
+desktop
+docs
+backend/tests

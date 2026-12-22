@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, User as UserIcon, ShieldAlert, LogIn, UserPlus, Server, ArrowLeft } from 'lucide-react';
+import { Lock, User as UserIcon, ShieldAlert, TriangleAlert, LogIn, UserPlus, Server, ArrowLeft } from 'lucide-react';
 import { useConnections } from '../hooks/useConnections';
 import { setToken } from '../services/connections';
 import { authAPI, infoAPI } from '../services/api';
 import {
   MIN_PASSWORD_LENGTH, SETUP_CODE_HINT, canOfferRegistration, initialLoginMode, registerAndLogIn,
 } from '../services/firstRun';
+import { sendsPasswordInClear } from '../services/plainHttp';
 
 /**
  * Login for the *active* target. Each server has its own user database, so the token
@@ -28,6 +29,8 @@ function Login() {
   const navigate = useNavigate();
 
   const { active } = useConnections();
+  // An empty address means the server that served this page.
+  const unencrypted = sendsPasswordInClear(active?.url || window.location.origin);
 
   useEffect(() => {
     let cancelled = false;
@@ -121,6 +124,17 @@ function Login() {
           >
             {error && <ShieldAlert size={16} />}
             <span>{notice || error}</span>
+          </div>
+        )}
+
+        {/* Only a warning: logging in still works. */}
+        {unencrypted && (
+          <div className="p-3 rounded-lg mb-6 flex items-start gap-2 text-sm border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:border-amber-900/50">
+            <TriangleAlert size={16} className="shrink-0 mt-0.5" />
+            <span>
+              This connection is not encrypted. Anyone on the network could read your password.
+              Use HTTPS or a VPN.
+            </span>
           </div>
         )}
 

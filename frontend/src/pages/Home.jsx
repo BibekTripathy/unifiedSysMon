@@ -4,7 +4,7 @@ import { Activity, Network, Radar, LogOut, LayoutDashboard, Sun, Moon } from 'lu
 import { useTheme } from '../hooks/useTheme';
 import TargetSwitcher from '../components/TargetSwitcher';
 import { useConnections } from '../hooks/useConnections';
-import { clearToken } from '../services/connections';
+import { signOut } from '../services/session';
 import { infoAPI } from '../services/api';
 import { canLogOut } from '../services/firstRun';
 
@@ -54,7 +54,7 @@ function Home() {
           {canLogOut(active) && (
             <button 
               onClick={() => {
-                clearToken(active.id);
+                signOut(active.id);
                 navigate('/login');
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"

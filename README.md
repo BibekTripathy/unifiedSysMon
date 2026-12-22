@@ -160,13 +160,17 @@ Wrong setup codes count toward the same per-address lockout as wrong passwords (
 else's bad guesses can lock you out briefly. Restarting the server, or setting the admin with
 `UNIFIEDSYSMON_ADMIN_USERNAME` and `UNIFIEDSYSMON_ADMIN_PASSWORD`, avoids it.
 
-Ten failed logins from one address lock that address out for five minutes. The
+Ten failed logins from one address lock that address out for five minutes (an IPv6
+/64 network counts as one address). The
 address is the one on the socket: `X-Forwarded-For` is deliberately not trusted, so
 behind a reverse proxy every client counts as the proxy and the lockout applies to
 everyone at once. Rate-limit at the proxy instead if that matters to you.
+Logins are counted while their password is being checked, so more than ten at the same
+moment from one address can get a "try again" answer even when the passwords are right.
 
 > Treat the port as admin-only: it can kill processes and control containers. Put it
 > behind a VPN or a reverse proxy with TLS rather than exposing it to the internet.
+> Over plain HTTP to another computer, the login page warns that the password can be read.
 
 #### Docker: default vs privileged
 
@@ -254,12 +258,13 @@ Both the container and the binary read:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UNIFIEDSYSMON_SECRET_KEY` | generated into the data dir | JWT signing key |
+| `UNIFIEDSYSMON_SECRET_KEY` | generated into the data dir | JWT signing key; use at least 32 random bytes (`openssl rand -hex 32`), a shorter one is logged as an error |
 | `UNIFIEDSYSMON_DATA_DIR` | per-user app data dir | database, key and logs |
 | `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind; the privileged compose file sets `127.0.0.1` |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |
 | `UNIFIEDSYSMON_SETUP_CODE` | generated at each start | code needed to create the first account; printed in the server log |
-| `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters) |
+| `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters and at most 72 bytes) |
+| `UNIFIEDSYSMON_DOCS` | off | set to `1` to turn on the API documentation pages (`/docs`, `/redoc`, `/openapi.json`) in the desktop app, Docker image and headless binary, where they are off |
 | `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC` | unset | set to `1` to let the network scan probe public addresses |
 | `UNIFIEDSYSMON_NETSCAN_MAX_JOBS_PER_USER` | `2` | most network scans one user can have running (whole number, at least 1) |
 | `UNIFIEDSYSMON_NETSCAN_MAX_JOBS` | `8` | most network scans running on the server at once (whole number, at least 1) |
@@ -273,7 +278,7 @@ start, so accounts and the signing key carry over.
 
 ```bash
 # Backend  (http://localhost:8000)
-cd backend && pip install -r requirements.txt && uvicorn main:app --reload
+cd backend && pip install -r requirements.txt && uvicorn main:app --reload --no-proxy-headers
 
 # Frontend (http://localhost:5173, talks to :8000)
 cd frontend && npm install && npm run dev

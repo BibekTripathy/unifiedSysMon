@@ -18,3 +18,13 @@ class User(Base):
     # SECURITY NOTE: We NEVER store plain text passwords. 
     # We only store the hashed string output.
     hashed_password = Column(String, nullable=False)
+
+
+class RevokedToken(Base):
+    """A login token that was logged out before it expired."""
+    __tablename__ = "revoked_tokens"
+
+    # A fingerprint only, so the database never holds a usable token.
+    token_hash = Column(String, primary_key=True)
+    # Unix time the token expires anyway, after which the row can be removed.
+    expires_at = Column(Integer)
