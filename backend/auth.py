@@ -28,9 +28,17 @@ import settings
 # 1. Password Hashing Setup
 # We use the bcrypt library directly
 
+# bcrypt only uses the first 72 bytes of a password, and newer versions raise an error
+# for anything longer. New accounts may not be longer than this.
+MAX_PASSWORD_BYTES = 72
+
+
 def verify_password(plain_password, hashed_password):
     """Checks if the plain password matches the hashed version."""
-    return bcrypt.checkpw(plain_password.encode('utf-8'), hashed_password.encode('utf-8'))
+    # Cutting at 72 bytes is deliberate: older bcrypt did the same silently, so accounts
+    # made then with a longer password can still log in.
+    password = plain_password.encode('utf-8')[:MAX_PASSWORD_BYTES]
+    return bcrypt.checkpw(password, hashed_password.encode('utf-8'))
 
 def get_password_hash(password):
     """Converts a plain password into a secure bcrypt hash."""

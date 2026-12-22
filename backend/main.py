@@ -232,15 +232,20 @@ def bootstrap_accounts(db: Session) -> None:
         username = settings.ADMIN_USERNAME
         password = settings.ADMIN_PASSWORD
         if username and password:
-            if len(password) >= MIN_PASSWORD_LENGTH:
+            if len(password) < MIN_PASSWORD_LENGTH:
+                logger.error(
+                    "UNIFIEDSYSMON_ADMIN_PASSWORD is shorter than %d characters; "
+                    "no admin account was created.", MIN_PASSWORD_LENGTH)
+            elif len(password.encode("utf-8")) > auth.MAX_PASSWORD_BYTES:
+                logger.error(
+                    "UNIFIEDSYSMON_ADMIN_PASSWORD is longer than %d bytes; "
+                    "no admin account was created.", auth.MAX_PASSWORD_BYTES)
+            else:
                 db.add(models.User(username=username,
                                    hashed_password=auth.get_password_hash(password)))
                 db.commit()
                 logger.warning("Admin account '%s' was created from the environment.", username)
                 return
-            logger.error(
-                "UNIFIEDSYSMON_ADMIN_PASSWORD is shorter than %d characters; "
-                "no admin account was created.", MIN_PASSWORD_LENGTH)
         elif username or password:
             logger.error(
                 "Set both UNIFIEDSYSMON_ADMIN_USERNAME and UNIFIEDSYSMON_ADMIN_PASSWORD "
@@ -305,6 +310,11 @@ def register_user(
         raise HTTPException(
             status_code=400,
             detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
+        )
+    if len(form_data.password.encode("utf-8")) > auth.MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be at most {auth.MAX_PASSWORD_BYTES} bytes.",
         )
 
     # Hash outside the lock: it is slow and needs no shared state.

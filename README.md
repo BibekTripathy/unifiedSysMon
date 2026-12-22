@@ -259,7 +259,7 @@ Both the container and the binary read:
 | `UNIFIEDSYSMON_HOST` | `0.0.0.0` | interface to bind; the privileged compose file sets `127.0.0.1` |
 | `UNIFIEDSYSMON_PORT` | `8000` | port to bind |
 | `UNIFIEDSYSMON_SETUP_CODE` | generated at each start | code needed to create the first account; printed in the server log |
-| `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters) |
+| `UNIFIEDSYSMON_ADMIN_USERNAME` / `UNIFIEDSYSMON_ADMIN_PASSWORD` | unset | create this admin at startup when there are no accounts (password at least 8 characters and at most 72 bytes) |
 | `UNIFIEDSYSMON_NETSCAN_ALLOW_PUBLIC` | unset | set to `1` to let the network scan probe public addresses |
 | `UNIFIEDSYSMON_NETSCAN_MAX_JOBS_PER_USER` | `2` | most network scans one user can have running (whole number, at least 1) |
 | `UNIFIEDSYSMON_NETSCAN_MAX_JOBS` | `8` | most network scans running on the server at once (whole number, at least 1) |
