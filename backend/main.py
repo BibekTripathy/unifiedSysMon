@@ -24,6 +24,7 @@ from modules.system_utils import (
 from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter
+from modules.body_limit import BodyLimitMiddleware
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
                                   DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
@@ -92,6 +93,13 @@ def _docker_not_found(request: Request, exc: Exception):
 @app.exception_handler(DockerUnavailable)
 def _docker_unavailable(request: Request, exc: Exception):
     return _error(503, "Docker is not available")
+
+
+# The largest real request (a network scan) is about 5 KB.
+MAX_BODY_BYTES = 1024 * 1024
+
+# Added first, so it is the innermost layer: CORS wraps it and browsers can read the 413.
+app.add_middleware(BodyLimitMiddleware, max_bytes=MAX_BODY_BYTES)
 
 
 # Catch-all for unexpected errors. An `Exception` handler would run in Starlette's
