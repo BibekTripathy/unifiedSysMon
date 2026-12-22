@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from typing import Literal
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 import jwt
 import psutil
@@ -182,6 +183,9 @@ def get_current_user(
         if username is None:
             raise credentials_exception
     except jwt.PyJWTError:
+        raise credentials_exception
+
+    if db.get(models.RevokedToken, auth.token_fingerprint(token)) is not None:
         raise credentials_exception
         
     # Check if the user actually exists in the database
@@ -405,6 +409,28 @@ def login(
     access_token = auth.create_access_token(data={"sub": user.username})
     
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.post("/api/logout")
+def logout(
+    current_user=Depends(get_current_user),
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+):
+    """Ends this one session: the token is refused from now on. Other logins stay."""
+    # The desktop token is not a login session, so there is nothing to end.
+    if not getattr(current_user, "is_local", False):
+        # get_current_user has already verified the token.
+        payload = jwt.decode(token, auth.SECRET_KEY, algorithms=[auth.ALGORITHM])
+        # Expired tokens are refused anyway, so their rows are no longer needed.
+        db.query(models.RevokedToken).filter(models.RevokedToken.expires_at <= time.time()).delete()
+        db.merge(models.RevokedToken(token_hash=auth.token_fingerprint(token),
+                                     expires_at=payload.get("exp")))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # the same token was logged out by another request just now
+    return {"msg": "Logged out"}
 
 
 # --- PROTECTED ENDPOINTS ---

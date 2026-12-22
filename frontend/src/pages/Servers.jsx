@@ -6,9 +6,10 @@ import {
 } from 'lucide-react';
 import { useConnections } from '../hooks/useConnections';
 import {
-  addRemote, removeRemote, setActive, clearToken, isAuthenticated, initConnections, getTargets,
+  addRemote, removeRemote, setActive, isAuthenticated, initConnections, getTargets,
 } from '../services/connections';
 import { infoAPI } from '../services/api';
+import { signOut } from '../services/session';
 import { DESKTOP_LOG_HINT } from '../services/firstRun';
 
 /**
@@ -166,7 +167,7 @@ function Servers() {
                   )}
                   {target.kind === 'remote' && authed && (
                     <button
-                      onClick={() => clearToken(target.id)}
+                      onClick={() => signOut(target.id)}
                       className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                       title="Sign out of this server"
                     >
@@ -184,7 +185,10 @@ function Servers() {
                   )}
                   {target.kind === 'remote' && (
                     <button
-                      onClick={() => removeRemote(target.id)}
+                      onClick={() => {
+                        signOut(target.id); // reads the address and token before they go
+                        removeRemote(target.id);
+                      }}
                       className="p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                       title="Remove this server"
                     >

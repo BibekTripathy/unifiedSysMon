@@ -20,6 +20,8 @@ You wanted to learn how this works, so here is the breakdown:
 """
 
 import bcrypt
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 import jwt
 
@@ -62,8 +64,19 @@ def create_access_token(data: dict):
     
     # Calculate when this token should expire
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
+    # jti is random, so two logins in the same second still get different tokens and
+    # logging one out leaves the other alone.
+    to_encode.update({"exp": expire, "jti": secrets.token_hex(16)})
     
     # Actually sign the token with our secret key
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
+
+
+def token_fingerprint(token: str) -> str:
+    """
+    What a logged-out token is remembered by. Only the signed part (before the last dot)
+    is used: the signature text can be written in more than one way and still verify.
+    """
+    signed_part = token.rsplit(".", 1)[0]
+    return hashlib.sha256(signed_part.encode("utf-8")).hexdigest()
