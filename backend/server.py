@@ -90,6 +90,10 @@ def main(argv=None) -> int:
         os.environ["UNIFIEDSYSMON_DATA_DIR"] = args.data_dir
     if args.host:
         os.environ["UNIFIEDSYSMON_HOST"] = args.host
+    # Installed copies do not publish the API documentation; UNIFIEDSYSMON_DOCS=1 does.
+    # An empty value counts as not set, like every other variable.
+    if not os.environ.get("UNIFIEDSYSMON_DOCS"):
+        os.environ["UNIFIEDSYSMON_DOCS"] = "0"
 
     port = args.port if args.port is not None else int(os.environ.get("UNIFIEDSYSMON_PORT") or os.environ.get("PORTSCANNER_PORT") or "8000")
     if port == 0:

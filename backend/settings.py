@@ -231,6 +231,10 @@ SETUP_CODE_REJECTED = bool(_configured_setup_code) and SETUP_CODE != _configured
 ADMIN_USERNAME = env("ADMIN_USERNAME")
 ADMIN_PASSWORD = env("ADMIN_PASSWORD")
 
+# The API documentation pages (/docs, /redoc, /openapi.json). server.py turns them off
+# unless asked for, so only `uvicorn main:app` has them by default.
+DOCS_ENABLED = env("DOCS") != "0"
+
 # Optional override for where the built frontend lives (used by tests and custom installs).
 FRONTEND_DIST = env("FRONTEND_DIST")
 

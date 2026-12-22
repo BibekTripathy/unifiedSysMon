@@ -107,3 +107,15 @@ after the full suite has been rerun.
   to go ahead. The question named `test_auth.py:164`; the other two files describe the same
   behaviour.
 - **Planned fix:** each of these tests sets desktop mode first; every assertion stays as it was.
+
+## 2026-12-22 · security audit (S21) · test harness fault found before hand-over
+
+- **Tests:** `backend/tests/security/test_docs_setting.py::test_server_py_turns_the_docs_off[server]`
+  and `[desktop]`.
+- **Command:** `cd backend && python -m pytest tests/security/test_docs_setting.py` in a scratch copy of
+  the backend with a throwaway implementation, run to check that the new tests can pass.
+- **Error:** both failed: the documentation pages were still served after `server.main`.
+- **Root cause:** a fault in the test. Its child script ran `import settings` at the top, before
+  `server.main` had set the environment, so `settings` was already loaded with the wrong values.
+- **Planned fix:** import `settings` inside `look()`, after the app has been started. The branch was
+  not pushed or handed over, so the test author redid the commit; no assertion changes.

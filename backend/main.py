@@ -63,6 +63,10 @@ app = FastAPI(
     description="API for monitoring ports and system stats",
     version=settings.APP_VERSION,
     default_response_class=SafeJSONResponse,
+    # None removes a page; its path then behaves like any other frontend route.
+    docs_url="/docs" if settings.DOCS_ENABLED else None,
+    redoc_url="/redoc" if settings.DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if settings.DOCS_ENABLED else None,
 )
 
 
@@ -153,7 +157,7 @@ async def _security_headers(request: Request, call_next):
     return response
 
 # OAuth2 setup: This tells FastAPI where the client should go to get a token.
-# It makes the Swagger UI (/docs) automatically support an "Authorize" button.
+# It makes the Swagger UI (/docs, when turned on) automatically support an "Authorize" button.
 # auto_error=False so a missing header falls through to the token check below
 # instead of being rejected before we get a look at it.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login", auto_error=False)

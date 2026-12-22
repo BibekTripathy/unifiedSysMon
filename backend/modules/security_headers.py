@@ -1,5 +1,7 @@
 """Response headers that limit what a browser will do with this app's pages."""
 
+import settings
+
 # Sent with every response.
 COMMON_HEADERS = {
     "X-Content-Type-Options": "nosniff",  # never guess a different content type
@@ -23,7 +25,8 @@ CONTENT_SECURITY_POLICY = "; ".join([
 ])
 
 # The API documentation pages load their scripts from a CDN and use an inline script.
-# Exact paths: anything else, such as /docsx, is one of the app's own pages.
+# Exact paths: anything else, such as /docsx, is one of the app's own pages. So are these
+# when the documentation is turned off.
 DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/redoc")
 
 
@@ -31,5 +34,5 @@ def add_security_headers(path, headers):
     headers.update(COMMON_HEADERS)
     if path.startswith("/api/"):
         headers["Cache-Control"] = "no-store"  # system data and tokens stay out of caches
-    elif path not in DOCS_PATHS:
+    elif not (settings.DOCS_ENABLED and path in DOCS_PATHS):
         headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
