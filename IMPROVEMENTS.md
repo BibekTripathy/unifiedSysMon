@@ -4,7 +4,8 @@ Nothing here has been implemented. The UI points come from running the real app 
 (web build, Chromium, 1280 px and 390 px wide) and using every screen with a fake Docker
 engine and with process termination disabled. The desktop window itself was not run.
 
-Impact is about users. Effort: **S** under half a day, **M** one to two days, **L** longer.
+Impact is about users. Effort is relative: **S** touches one or two files, **M** several files or a
+new endpoint and screen, **L** a new part of the system with its own storage and tests.
 
 ## Do these first
 
@@ -92,6 +93,8 @@ to the server, or load more when searching (`ProcessList.jsx:16,69`, `process_se
 - Three headers differ in size, width and buttons; make one shared header.
 - Ship the fonts with the app instead of loading Google Fonts (`index.css:1`): works offline and
   keeps the monitor from contacting a third party.
+- The command line table always shows "Unknown" in its User column: it reads `username` or `user`,
+  but the mapper sets `process_user` (`portScanner.py`, `monitor.py:66`, `mapper.py:60`).
 
 ## Backend
 
@@ -167,14 +170,17 @@ in the kill request, and refuse with 409 if it no longer matches. Old clients ke
 
 ### B11. Dependencies and releases · Medium · S
 - Turn on Dependabot for npm, pip, cargo and GitHub Actions, and pin actions to commit hashes,
-  which it keeps up to date.
+  which it keeps up to date. The `docker/*` actions matter most: they run with
+  `packages: write` (`docker-publish.yml:32,40,49`).
+- Pin `pyinstaller` (`release.yml:75,148`) and Starlette, which FastAPI otherwise chooses, so two
+  builds of the same tag use the same code.
 - Move CI and the image from Node 20, which no longer gets security fixes, to Node 22 or 24.
 - Add build provenance (`actions/attest-build-provenance`) so users can verify where a download
   came from.
 
 ## Suggested order
 
-1. **A week of small wins:** U1, U2, U5, U6, U7, B5, B6, B8.
+1. **Small wins:** U1, U2, U5, U6, U7, B5, B6, B8.
 2. **Trust:** B1, U3, U4, B9, B11.
 3. **Foundation, then the roadmap:** B2, then B3, then B4. Building alerting before the shared
    sampler would mean writing the polling twice.

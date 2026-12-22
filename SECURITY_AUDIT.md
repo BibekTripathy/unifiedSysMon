@@ -18,24 +18,24 @@ findings are rated low: that person can already kill processes and control conta
 
 | ID | Severity | Status | Finding | Outcome |
 |---|---|---|---|---|
-| S1 | High (Windows) | Suspected | Unauthenticated request makes the server open a network path | Fixing |
-| S2 | Medium | Confirmed | Login lockout bypassed with `X-Forwarded-For` | Fixing |
-| S3 | Medium | Confirmed | Login lockout bypassed with parallel guesses | Fixing |
-| S4 | Medium | Confirmed | Unauthenticated requests are read into memory without a limit | Fixing |
-| S5 | Medium | Confirmed | Logging out does not end the session; no way to revoke a token | Fixing |
-| S6 | Medium | Confirmed | Passwords over 72 bytes crash login, skip the lockout and reveal usernames | Fixing |
-| S7 | Medium | Confirmed | Weak signing keys accepted silently; compose files suggest `change-me` | Warning added; refusing needs a decision |
-| S8 | Medium | Confirmed | Release builds run third-party code with a token that can write to the repo | Fixing |
-| S9 | Medium | Confirmed | A process name can hide every port from the CLI | Fixing |
+| S1 | High (Windows) | Suspected | Unauthenticated request makes the server open a network path | Fixed in `505e552` |
+| S2 | Medium | Confirmed | Login lockout bypassed with `X-Forwarded-For` | Fixed in `c44dd29` |
+| S3 | Medium | Confirmed | Login lockout bypassed with parallel guesses | Fixed in `dfc27a5`, `b8f71f8` |
+| S4 | Medium | Confirmed | Unauthenticated requests are read into memory without a limit | Fixed in `8b327a7` |
+| S5 | Medium | Confirmed | Logging out does not end the session; no way to revoke a token | Fixed in `5fa3732` |
+| S6 | Medium | Confirmed | Passwords over 72 bytes crash login, skip the lockout and reveal usernames | Fixed in `1ef3659` |
+| S7 | Medium | Confirmed | Weak signing keys accepted silently; compose files suggest `change-me` | Warning added in `b9b6ed8`; refusing needs a decision |
+| S8 | Medium | Confirmed | Release builds run third-party code with a token that can write to the repo | Fixed in `c8b874b` |
+| S9 | Medium | Confirmed | A process name can hide every port from the CLI | Fixed in `25cf394`, `22354c4` |
 | S10 | Medium | Confirmed | No password change and no way to remove an account | Needs a decision |
-| S11 | Low | Confirmed | Lockout bypassed by rotating IPv6 addresses | Fixing |
-| S12 | Low | Confirmed | Response time reveals which usernames exist | Fixing |
-| S13 | Low | Confirmed | No CSP, framing or other security headers | Fixing |
-| S14 | Low | Confirmed | Any website can read the desktop backend's `/api/info` | Fixing |
-| S15 | Low | Confirmed | The Rust proxy reaches any host's `/api/...` | Fixing (narrowed) |
-| S16 | Low | Confirmed | Known-vulnerable npm and Rust packages | Fixing |
-| S17 | Low | Confirmed | Local image builds can copy databases and keys into the image | Fixing |
-| S18 | Low | Confirmed | A non-ASCII bearer token causes a 500 | Fixing |
+| S11 | Low | Confirmed | Lockout bypassed by rotating IPv6 addresses | Fixed in `c6c490d` |
+| S12 | Low | Confirmed | Response time reveals which usernames exist | Fixed in `24e996e` |
+| S13 | Low | Confirmed | No CSP, framing or other security headers | Fixed in `413f84f`, `5e3f658` |
+| S14 | Low | Confirmed | Any website can read the desktop backend's `/api/info` | Fixed in `0749e43` |
+| S15 | Low | Confirmed | The Rust proxy reaches any host's `/api/...` | Narrowed in `32f507a`, `e46e1af` |
+| S16 | Low | Confirmed | Known-vulnerable npm and Rust packages | Fixed in `f10c534` |
+| S17 | Low | Confirmed | Local image builds can copy databases and keys into the image | Fixed in `65e3179` |
+| S18 | Low | Confirmed | A non-ASCII bearer token causes a 500 | Fixed in `dd7190c` |
 | S19 | Medium | Confirmed | The no-login desktop token also works in server mode | Needs a decision |
 | S20 | Low | Confirmed | CORS allows every origin in server mode | Needs a decision |
 | S21 | Low | Confirmed | `/docs` runs CDN scripts on the origin that stores tokens | Needs a decision |
@@ -43,6 +43,10 @@ findings are rated low: that person can already kill processes and control conta
 | S23 | Low | Confirmed | A user with a login can reset the lockout counter | Not fixing |
 | S24 | Low | Suspected | Another local user could take the desktop's port first | Not fixed |
 | S25 | Low | Confirmed | Smaller items and accepted risks | See below |
+| S26 | Medium | Confirmed | A process name that is not valid UTF-8 blanks the process and port screens | Fixed in `da6ded1` |
+
+S26 and the second commits listed above came from an independent review of the first round
+of fixes.
 
 ---
 
@@ -146,6 +150,9 @@ findings are rated low: that person can already kill processes and control conta
   Behind a proxy on the same host every request is loopback. It requires the operator to set
   the variable, and the token itself is still needed. No other route into the no-login path
   was found: an unknown mode falls back to server rules, and an empty token disables it.
+- **Wider since S2 was fixed:** `X-Forwarded-For` used to make a proxied client look remote, which
+  could block it here. Now every request through a proxy on the same host counts as loopback, so
+  a remote client that has the token can use it there.
 - **Fix:** require `settings.IS_DESKTOP`. **Decision:** the frozen tests run in server mode
   and assert the current behaviour (`tests/test_auth.py:164`), so this needs your approval.
 
@@ -155,6 +162,14 @@ findings are rated low: that person can already kill processes and control conta
 - **Exploit:** anyone on the same network path can read the password and the 7-day token.
 - **Fix:** warn in the UI before logging in over `http://` to a non-loopback address; bind the
   headless binary to `127.0.0.1` by default. **Decision:** the second breaks existing setups.
+
+### S26. A process name that is not valid UTF-8 blanks the process and port screens
+- **Where:** `backend/main.py:53-58` (default JSON answers); names come from
+  `backend/modules/process_service.py:28` and `backend/modules/mapper.py:59-62`
+- **Exploit:** Linux allows any bytes in a process name. A process called `bad\xff` made
+  `/api/processes` and `/api/scan` answer 500, so any local user could hide everything from an
+  administrator. The command line tables failed the same way (S9).
+- **Fix:** replace invalid characters with `?` where the API builds its JSON answers.
 
 ## Low
 
@@ -186,7 +201,7 @@ findings are rated low: that person can already kill processes and control conta
   users add their own, so a compromised page could call other products' APIs on the LAN
   (Kubernetes and Grafana also use `/api/`). It cannot be used without first running script
   in the page, which the CSP blocks.
-- **Fix:** allow only this app's endpoint names. Reaching another host's `/api/info` and
+- **Fix:** allow only this app's endpoint names and refuse encoded slashes. Reaching another host's `/api/info` and
   similar remains possible by design.
 
 ### S16. Known-vulnerable packages
