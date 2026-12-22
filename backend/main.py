@@ -46,6 +46,7 @@ models.Base.metadata.create_all(bind=engine)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     warn_if_secret_key_is_weak()
+    warn_if_local_token_is_ignored()
     db = SessionLocal()
     try:
         bootstrap_accounts(db)
@@ -153,7 +154,7 @@ async def _security_headers(request: Request, call_next):
 
 # OAuth2 setup: This tells FastAPI where the client should go to get a token.
 # It makes the Swagger UI (/docs) automatically support an "Authorize" button.
-# auto_error=False so a missing header falls through to the desktop token check below
+# auto_error=False so a missing header falls through to the token check below
 # instead of being rejected before we get a look at it.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login", auto_error=False)
 
@@ -161,9 +162,10 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/login", auto_error=False)
 class LocalUser:
     """
     Stand-in identity for the desktop app. The Tauri shell starts the backend with a
-    random UNIFIEDSYSMON_LOCAL_TOKEN, which is accepted only on loopback connections --
-    so the person sitting at the machine is not asked to register an account to look
-    at their own system, while every remote deployment still requires a JWT login.
+    random UNIFIEDSYSMON_LOCAL_TOKEN, which is accepted only in desktop mode and only on
+    loopback connections -- so the person sitting at the machine is not asked to register
+    an account to look at their own system, while every server deployment still requires
+    a JWT login.
     """
     id = 0
     username = "local"
@@ -194,8 +196,9 @@ def get_current_user(
     if not token:
         raise credentials_exception
 
-    # Desktop shortcut: constant-time compare, loopback only.
-    if settings.LOCAL_TOKEN and _is_loopback(request):
+    # Desktop shortcut: constant-time compare, desktop mode and loopback only. In server
+    # mode a reverse proxy on the same machine makes every caller look like loopback.
+    if settings.IS_DESKTOP and settings.LOCAL_TOKEN and _is_loopback(request):
         # Bytes, because compare_digest raises on non-ASCII text.
         if _secrets.compare_digest(token.encode(), settings.LOCAL_TOKEN.encode()):
             return LocalUser()
@@ -256,6 +259,17 @@ def warn_if_secret_key_is_weak() -> None:
             "UNIFIEDSYSMON_SECRET_KEY is shorter than %d bytes, so login tokens can be "
             "forged. Use a long random value (openssl rand -hex 32) or remove it to have "
             "one generated. Changing the key logs everyone out.", settings.MIN_SECRET_KEY_BYTES)
+
+
+def warn_if_local_token_is_ignored() -> None:
+    """
+    Tells an operator who set the desktop token on a server why it gets 401. The token
+    itself is never logged.
+    """
+    if settings.LOCAL_TOKEN and not settings.IS_DESKTOP:
+        logger.warning(
+            "UNIFIEDSYSMON_LOCAL_TOKEN is set but ignored: it works in desktop mode only. "
+            "Log in with an account instead.")
 
 
 def bootstrap_accounts(db: Session) -> None:

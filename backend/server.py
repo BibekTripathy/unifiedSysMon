@@ -70,7 +70,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(prog="unifiedsysmon-backend", description="Unified system monitor backend")
     parser.add_argument("--host", default=None, help="interface to bind (default: 127.0.0.1 in desktop mode, 0.0.0.0 otherwise)")
     parser.add_argument("--port", type=int, default=None, help="port to bind, or 0 to pick a free one")
-    parser.add_argument("--mode", choices=["server", "desktop"], default=None, help="desktop mode trusts --local-token on loopback")
+    parser.add_argument("--mode", choices=["server", "desktop"], default=None, help="desktop mode trusts --local-token on loopback; server mode ignores the token")
     parser.add_argument("--local-token", default=None, help="fallback for UNIFIEDSYSMON_LOCAL_TOKEN (visible in the process list; prefer the environment variable)")
     parser.add_argument("--data-dir", default=None, help="where to keep the database, logs and signing key")
     parser.add_argument("--open", action="store_true", help="open the UI in the default browser once the server is up")

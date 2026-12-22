@@ -3,6 +3,7 @@ import time
 import pytest
 
 import main
+import settings
 from conftest import LOCAL_TOKEN, LOOPBACK_V4, LOOPBACK_V6, REMOTE, SETUP_CODE
 
 GOOD = "correct-horse-1"
@@ -161,17 +162,20 @@ def _containers(client, token=LOCAL_TOKEN):
 
 
 @pytest.mark.parametrize("addr", [LOOPBACK_V4, LOOPBACK_V6])
-def test_desktop_token_accepted_on_loopback(make_client, fake_docker, addr):
+def test_desktop_token_accepted_on_loopback(make_client, fake_docker, addr, monkeypatch):
+    monkeypatch.setattr(settings, "IS_DESKTOP", True)
     r = _containers(make_client(addr))
     assert r.status_code == 200
     assert r.json()["data"] == []
 
 
-def test_desktop_token_refused_from_non_loopback(make_client, fake_docker):
+def test_desktop_token_refused_from_non_loopback(make_client, fake_docker, monkeypatch):
+    monkeypatch.setattr(settings, "IS_DESKTOP", True)
     assert _containers(make_client(REMOTE)).status_code == 401
 
 
-def test_wrong_desktop_token_refused_on_loopback(client, fake_docker):
+def test_wrong_desktop_token_refused_on_loopback(client, fake_docker, monkeypatch):
+    monkeypatch.setattr(settings, "IS_DESKTOP", True)
     assert _containers(client, "not-the-token").status_code == 401
 
 

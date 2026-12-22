@@ -7,6 +7,7 @@ import pytest
 
 import auth
 import models
+import settings
 from conftest import LOCAL_TOKEN, REMOTE, SETUP_CODE
 
 PASSWORD = "correct-horse-1"
@@ -133,7 +134,8 @@ def test_token_without_jti_works_and_can_be_logged_out(account):
     assert works(account, other)
 
 
-def test_desktop_token_keeps_working_after_logout(client):
+def test_desktop_token_keeps_working_after_logout(client, monkeypatch):
+    monkeypatch.setattr(settings, "IS_DESKTOP", True)
     r = log_out(client, LOCAL_TOKEN)
 
     assert r.status_code == 200
@@ -141,7 +143,8 @@ def test_desktop_token_keeps_working_after_logout(client):
     assert works(client, LOCAL_TOKEN)
 
 
-def test_desktop_token_cannot_log_out_from_another_machine(make_client):
+def test_desktop_token_cannot_log_out_from_another_machine(make_client, monkeypatch):
+    monkeypatch.setattr(settings, "IS_DESKTOP", True)
     assert log_out(make_client(REMOTE), LOCAL_TOKEN).status_code == 401
 
 
