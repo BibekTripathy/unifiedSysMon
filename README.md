@@ -170,6 +170,7 @@ moment from one address can get a "try again" answer even when the passwords are
 
 > Treat the port as admin-only: it can kill processes and control containers. Put it
 > behind a VPN or a reverse proxy with TLS rather than exposing it to the internet.
+> Over plain HTTP to another computer, the login page warns that the password can be read.
 
 #### Docker: default vs privileged
 
