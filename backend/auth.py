@@ -35,6 +35,12 @@ import settings
 MAX_PASSWORD_BYTES = 72
 
 
+# Checked when a login names an unknown user, so it takes as long as for a real one and
+# the response time does not reveal which usernames exist. It is the hash of a random
+# value that was thrown away, at the same cost as new hashes (bcrypt's default, 12).
+DUMMY_PASSWORD_HASH = "$2b$12$.GQOr5ZLrnd.kzaxC4W1LuopWaSCFqlpK635cb6.HM6k/nyF5eT4G"
+
+
 def verify_password(plain_password, hashed_password):
     """Checks if the plain password matches the hashed version."""
     # Cutting at 72 bytes is deliberate: older bcrypt did the same silently, so accounts

@@ -395,8 +395,10 @@ def login(
     # Find user in DB
     user = db.query(models.User).filter(models.User.username == form_data.username).first()
     
-    # Check if user exists and password is correct
-    if not user or not auth.verify_password(form_data.password, user.hashed_password):
+    # Always check a password, even with no such user, so both take the same time.
+    hashed = user.hashed_password if user else auth.DUMMY_PASSWORD_HASH
+    password_ok = auth.verify_password(form_data.password, hashed)
+    if not user or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
