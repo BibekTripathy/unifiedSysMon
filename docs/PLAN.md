@@ -737,3 +737,27 @@ test files only; one commit per fix.
 - **S15 follow-up** `desktop/src-tauri/src/http_guard_encoded_tests.rs`: `check_target` refuses a
   path containing `%2f` or `%5c` in any letter case, anywhere, for example
   `/api/info/..%2F..%2Fadmin`. Query strings are not affected.
+
+### Decisions approved by Bibek after the audit
+
+- **S19** The desktop token works in desktop mode only. `get_current_user` checks
+  `settings.IS_DESKTOP` on every request. In server mode the token gets 401 even from loopback.
+  `main.warn_if_local_token_is_ignored()` logs one warning that names
+  `UNIFIEDSYSMON_LOCAL_TOKEN` (never its value) when the token is set in server mode, and nothing
+  otherwise; startup calls it. New tests: `backend/tests/security/test_local_token_mode.py`.
+  The frozen tests that describe the desktop token now say they run in desktop mode, with
+  `monkeypatch.setattr(settings, "IS_DESKTOP", True)`; their assertions do not change. Logged in
+  `docs/test-failures.md`.
+- **S21** `/docs`, `/redoc` and `/openapi.json` are off outside development.
+  `settings.DOCS_ENABLED` is false only when `UNIFIEDSYSMON_DOCS` is `0`. `server.py`, which
+  starts the desktop sidecar, the Docker image and the headless binary, sets it to `0` unless it
+  is already set, so `UNIFIEDSYSMON_DOCS=1` brings the pages back and `uvicorn main:app` keeps
+  them. When off, those paths are ordinary frontend routes: they answer with the app's page and
+  its CSP. New tests: `backend/tests/security/test_docs_setting.py` (separate processes, because
+  the app is built at import; one goes through `server.main` with `uvicorn.run` replaced).
+- **S22, warning only** The login page warns before a password is sent over plain HTTP.
+  `frontend/src/services/plainHttp.js` exports `sendsPasswordInClear(url)`: true for an `http:`
+  address whose host is not loopback (`localhost`, `127.0.0.0/8`, `[::1]`), false for `https:`,
+  loopback, and anything empty or not a URL. The page passes the target's address, or its own
+  origin when the target has none. It only informs: logging in still works. New tests:
+  `frontend/tests/plain-http.test.mjs`. The default bind address stays `0.0.0.0`.
