@@ -36,10 +36,10 @@ findings are rated low: that person can already kill processes and control conta
 | S16 | Low | Confirmed | Known-vulnerable npm and Rust packages | Fixed in `f10c534` |
 | S17 | Low | Confirmed | Local image builds can copy databases and keys into the image | Fixed in `65e3179` |
 | S18 | Low | Confirmed | A non-ASCII bearer token causes a 500 | Fixed in `dd7190c` |
-| S19 | Medium | Confirmed | The no-login desktop token also works in server mode | Needs a decision |
+| S19 | Medium | Confirmed | The no-login desktop token also works in server mode | Fixed in `484cd63` |
 | S20 | Low | Confirmed | CORS allows every origin in server mode | Needs a decision |
-| S21 | Low | Confirmed | `/docs` runs CDN scripts on the origin that stores tokens | Needs a decision |
-| S22 | Medium | Confirmed | Passwords and tokens travel over plain HTTP | Needs a decision |
+| S21 | Low | Confirmed | `/docs` runs CDN scripts on the origin that stores tokens | Fixed in `fc8267d` |
+| S22 | Medium | Confirmed | Passwords and tokens travel over plain HTTP | Warning added in `618ec39`; default address needs a decision |
 | S23 | Low | Confirmed | A user with a login can reset the lockout counter | Not fixing |
 | S24 | Low | Suspected | Another local user could take the desktop's port first | Not fixed |
 | S25 | Low | Confirmed | Smaller items and accepted risks | See below |
@@ -153,15 +153,17 @@ of fixes.
 - **Wider since S2 was fixed:** `X-Forwarded-For` used to make a proxied client look remote, which
   could block it here. Now every request through a proxy on the same host counts as loopback, so
   a remote client that has the token can use it there.
-- **Fix:** require `settings.IS_DESKTOP`. **Decision:** the frozen tests run in server mode
-  and assert the current behaviour (`tests/test_auth.py:164`), so this needs your approval.
+- **Fix:** require `settings.IS_DESKTOP`, and log a warning when the token is set in server mode.
+  Bibek approved changing the frozen tests that expected the old behaviour
+  (see `docs/test-failures.md`).
 
 ### S22. Passwords and tokens travel over plain HTTP
 - **Where:** `backend/settings.py:228` (headless default `0.0.0.0`),
   `frontend/src/services/connections.js:70` (`http://` assumed)
 - **Exploit:** anyone on the same network path can read the password and the 7-day token.
-- **Fix:** warn in the UI before logging in over `http://` to a non-loopback address; bind the
-  headless binary to `127.0.0.1` by default. **Decision:** the second breaks existing setups.
+- **Fix:** the login page warns before a password is sent over `http://` to another computer.
+  **Decision:** binding the headless binary to `127.0.0.1` by default is safer still, but breaks
+  existing setups, so it was not done.
 
 ### S26. A process name that is not valid UTF-8 blanks the process and port screens
 - **Where:** `backend/main.py:53-58` (default JSON answers); names come from
@@ -233,7 +235,8 @@ of fixes.
 - **Where:** `backend/main.py:53-58`. `/docs`, `/redoc` and `/openapi.json` need no login and
   load scripts from `cdn.jsdelivr.net`. A compromised CDN file could read the token in
   `localStorage`.
-- **Decision:** turn them off outside development, unless you use them.
+- **Fix:** `server.py`, which starts the desktop app, Docker image and headless binary, turns them
+  off. `UNIFIEDSYSMON_DOCS=1` turns them on, and `uvicorn main:app` still has them.
 
 ### S23. A user with a login can reset the lockout counter
 - **Where:** `backend/main.py:370`. Nine wrong guesses for `admin` followed by one login as

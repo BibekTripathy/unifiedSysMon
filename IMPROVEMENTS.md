@@ -1,6 +1,6 @@
 # Recommended improvements
 
-Nothing here has been implemented. The UI points come from running the real app on localhost
+Nothing here has been implemented, except the login page part of U6. The UI points come from running the real app on localhost
 (web build, Chromium, 1280 px and 390 px wide) and using every screen with a fake Docker
 engine and with process termination disabled. The desktop window itself was not run.
 
@@ -76,8 +76,8 @@ The theme resets to light on every reload and ignores the system setting. Save i
 from `prefers-color-scheme` (`frontend/src/hooks/useTheme.js`).
 
 ### U6. Warn before sending a password over plain HTTP · Medium · S
-On the login page, when the server address is `http://` and not loopback, say that the password
-is readable on the network (audit S22). Files: `Login.jsx`, `Servers.jsx`.
+**Done on the login page** as part of the security audit (S22). When the server address is `http://` and not loopback, say that the password
+is readable on the network. Still open: the same hint when adding a server (`Servers.jsx`).
 
 ### U7. Phone layout · Medium · S
 At 390 px the Home page is 476 px wide and Logout is off-screen. The back buttons are hidden
@@ -180,7 +180,7 @@ in the kill request, and refuse with 409 if it no longer matches. Old clients ke
 
 ## Suggested order
 
-1. **Small wins:** U1, U2, U5, U6, U7, B5, B6, B8.
+1. **Small wins:** U1, U2, U5, U7, B5, B6, B8.
 2. **Trust:** B1, U3, U4, B9, B11.
 3. **Foundation, then the roadmap:** B2, then B3, then B4. Building alerting before the shared
    sampler would mean writing the polling twice.

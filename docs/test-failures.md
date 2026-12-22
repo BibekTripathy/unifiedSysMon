@@ -107,6 +107,7 @@ after the full suite has been rerun.
   to go ahead. The question named `test_auth.py:164`; the other two files describe the same
   behaviour.
 - **Planned fix:** each of these tests sets desktop mode first; every assertion stays as it was.
+- **Result:** all three files pass after 484cd63; full backend suite 745 passed.
 
 ## 2026-12-22 · security audit (S21) · test harness fault found before hand-over
 
@@ -119,3 +120,4 @@ after the full suite has been rerun.
   `server.main` had set the environment, so `settings` was already loaded with the wrong values.
 - **Planned fix:** import `settings` inside `look()`, after the app has been started. The branch was
   not pushed or handed over, so the test author redid the commit; no assertion changes.
+- **Result:** all 7 tests in the file pass after fc8267d; full backend suite 745 passed.
