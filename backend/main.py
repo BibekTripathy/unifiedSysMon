@@ -28,6 +28,7 @@ from modules.login_limiter import LoginLimiter, client_key
 from modules.body_limit import BodyLimitMiddleware
 from modules.security_headers import add_security_headers
 from modules.loopback_host import LoopbackHostMiddleware
+from modules.safe_json import SafeJSONResponse
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
                                   DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
@@ -60,6 +61,7 @@ app = FastAPI(
     title="Unified Monitor API",
     description="API for monitoring ports and system stats",
     version=settings.APP_VERSION,
+    default_response_class=SafeJSONResponse,
 )
 
 
