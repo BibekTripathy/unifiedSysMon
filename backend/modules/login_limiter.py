@@ -73,29 +73,49 @@ class LoginLimiter:
     def seconds_blocked(self, address):
         """Seconds left before `address` may try again; 0 when it may."""
         with self._lock:
-            now = self._now()
-            key = self._key_for(address, now, make_room=False)
-            entry = self._entries.get(key)
-            if entry is None:
-                return 0
-            if self._expired(entry, now):
-                del self._entries[key]
-                return 0
-            if entry[0] < self.max_failures:
-                return 0
-            return int(self.lockout_seconds - (now - entry[1])) + 1
+            return self._seconds_left(address, self._now())
 
     def record_failure(self, address):
         with self._lock:
+            self._add_failure(address, self._now())
+
+    def begin_attempt(self, address):
+        """
+        For a password check that is about to start. Returns the seconds left if
+        `address` is blocked; otherwise counts this attempt and returns 0. Checking and
+        counting under one lock means guesses sent together cannot all pass the check.
+        Call record_success() if the password turns out to be right.
+        """
+        with self._lock:
             now = self._now()
-            key = self._key_for(address, now, make_room=True)
-            entry = self._entries.get(key)
-            if entry is None or self._expired(entry, now):
-                self._entries.pop(key, None)
-                self._entries[key] = [1, now]
-            else:
-                entry[0] += 1
+            wait = self._seconds_left(address, now)
+            if not wait:
+                self._add_failure(address, now)
+            return wait
 
     def record_success(self, address):
         with self._lock:
             self._entries.pop(address, None)
+
+    # The two helpers below expect the caller to hold the lock.
+
+    def _seconds_left(self, address, now):
+        key = self._key_for(address, now, make_room=False)
+        entry = self._entries.get(key)
+        if entry is None:
+            return 0
+        if self._expired(entry, now):
+            del self._entries[key]
+            return 0
+        if entry[0] < self.max_failures:
+            return 0
+        return int(self.lockout_seconds - (now - entry[1])) + 1
+
+    def _add_failure(self, address, now):
+        key = self._key_for(address, now, make_room=True)
+        entry = self._entries.get(key)
+        if entry is None or self._expired(entry, now):
+            self._entries.pop(key, None)
+            self._entries[key] = [1, now]
+        else:
+            entry[0] += 1

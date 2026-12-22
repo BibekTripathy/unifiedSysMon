@@ -348,7 +348,9 @@ def login(
     Verifies credentials and issues a JWT token.
     """
     client = request.client.host if request.client else "unknown"
-    wait = login_limiter.seconds_blocked(client)
+    # Counted before the slow password check, so guesses sent together are all counted.
+    # A correct password clears the count below.
+    wait = login_limiter.begin_attempt(client)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -360,7 +362,6 @@ def login(
     
     # Check if user exists and password is correct
     if not user or not auth.verify_password(form_data.password, user.hashed_password):
-        login_limiter.record_failure(client)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
