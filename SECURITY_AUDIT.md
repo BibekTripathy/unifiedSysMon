@@ -147,7 +147,7 @@ findings are rated low: that person can already kill processes and control conta
   the variable, and the token itself is still needed. No other route into the no-login path
   was found: an unknown mode falls back to server rules, and an empty token disables it.
 - **Fix:** require `settings.IS_DESKTOP`. **Decision:** the frozen tests run in server mode
-  and assert the current behaviour (`tests/test_auth.py:161`), so this needs your approval.
+  and assert the current behaviour (`tests/test_auth.py:164`), so this needs your approval.
 
 ### S22. Passwords and tokens travel over plain HTTP
 - **Where:** `backend/settings.py:228` (headless default `0.0.0.0`),
