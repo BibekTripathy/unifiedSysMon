@@ -23,12 +23,13 @@ CONTENT_SECURITY_POLICY = "; ".join([
 ])
 
 # The API documentation pages load their scripts from a CDN and use an inline script.
-DOCS_PATHS = ("/docs", "/redoc")
+# Exact paths: anything else, such as /docsx, is one of the app's own pages.
+DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/redoc")
 
 
 def add_security_headers(path, headers):
     headers.update(COMMON_HEADERS)
     if path.startswith("/api/"):
         headers["Cache-Control"] = "no-store"  # system data and tokens stay out of caches
-    elif not path.startswith(DOCS_PATHS):
+    elif path not in DOCS_PATHS:
         headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
