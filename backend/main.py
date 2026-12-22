@@ -26,6 +26,7 @@ from modules.process_service import process_service
 from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter, client_key
 from modules.body_limit import BodyLimitMiddleware
+from modules.security_headers import add_security_headers
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
                                   DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
@@ -127,6 +128,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Added last, so it is the outer layer and also covers errors and CORS preflights.
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    add_security_headers(request.url.path, response.headers)
+    return response
 
 # OAuth2 setup: This tells FastAPI where the client should go to get a token.
 # It makes the Swagger UI (/docs) automatically support an "Authorize" button.
