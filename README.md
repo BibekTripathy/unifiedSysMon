@@ -273,7 +273,7 @@ start, so accounts and the signing key carry over.
 
 ```bash
 # Backend  (http://localhost:8000)
-cd backend && pip install -r requirements.txt && uvicorn main:app --reload
+cd backend && pip install -r requirements.txt && uvicorn main:app --reload --no-proxy-headers
 
 # Frontend (http://localhost:5173, talks to :8000)
 cd frontend && npm install && npm run dev

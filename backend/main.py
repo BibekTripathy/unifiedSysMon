@@ -595,4 +595,6 @@ if os.path.exists(frontend_dist):
 if __name__ == "__main__":
     # Development entrypoint. The packaged binary and the desktop sidecar go through
     # server.py instead, which parses CLI flags before this module is imported.
-    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN, log_config=uvicorn_log_config())
+    # proxy_headers=False for the same reason as in server.py: X-Forwarded-For is not trusted.
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=not settings.IS_FROZEN,
+                log_config=uvicorn_log_config(), proxy_headers=False)

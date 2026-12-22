@@ -121,7 +121,10 @@ def main(argv=None) -> int:
     if args.open:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
 
-    uvicorn.run(app, host=host, port=port, log_level="info", log_config=uvicorn_log_config())
+    # proxy_headers=False: otherwise a caller on loopback could choose the address the
+    # login lockout counts just by sending X-Forwarded-For.
+    uvicorn.run(app, host=host, port=port, log_level="info", log_config=uvicorn_log_config(),
+                proxy_headers=False)
     return 0
 
 
