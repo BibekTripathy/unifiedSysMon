@@ -165,6 +165,8 @@ Ten failed logins from one address lock that address out for five minutes (an IP
 address is the one on the socket: `X-Forwarded-For` is deliberately not trusted, so
 behind a reverse proxy every client counts as the proxy and the lockout applies to
 everyone at once. Rate-limit at the proxy instead if that matters to you.
+Logins are counted while their password is being checked, so more than ten at the same
+moment from one address can get a "try again" answer even when the passwords are right.
 
 > Treat the port as admin-only: it can kill processes and control containers. Put it
 > behind a VPN or a reverse proxy with TLS rather than exposing it to the internet.

@@ -112,7 +112,17 @@ class LoginLimiter:
 
     def record_success(self, address):
         with self._lock:
-            self._entries.pop(address, None)
+            key = self._key_for(address, self._now(), make_room=False)
+            if key != OVERFLOW_KEY:
+                self._entries.pop(address, None)
+                return
+            # The overflow entry is shared, so only take back this one attempt: other
+            # people's failures must stay, and a right password must not add to them.
+            entry = self._entries.get(OVERFLOW_KEY)
+            if entry is not None:
+                entry[0] -= 1
+                if entry[0] <= 0:
+                    del self._entries[OVERFLOW_KEY]
 
     # The two helpers below expect the caller to hold the lock.
 
