@@ -27,6 +27,7 @@ from modules.docker_service import docker_service, DockerUnavailable
 from modules.login_limiter import LoginLimiter, client_key
 from modules.body_limit import BodyLimitMiddleware
 from modules.security_headers import add_security_headers
+from modules.loopback_host import LoopbackHostMiddleware
 from modules import netscan
 from modules.netscan_jobs import (job_manager, TooManyJobs,
                                   DEFAULT_MAX_JOBS_PER_USER, DEFAULT_MAX_JOBS)
@@ -120,14 +121,25 @@ async def _unexpected_errors(request: Request, call_next):
         return _error(500, "Internal server error")
 
 
-# Configure CORS (added after the catch-all above, so it is the outer layer)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def configure_browser_access(app: FastAPI, desktop: bool) -> None:
+    """Decides what web pages in a browser may do with this backend."""
+    if desktop:
+        # The desktop UI calls through the Tauri shell, not the browser, so no web page
+        # has any reason to reach this backend: no CORS, and loopback names only.
+        app.add_middleware(LoopbackHostMiddleware)
+    else:
+        # The browser UI calls other servers when you switch between them.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+
+# Added after the catch-all above, so CORS wraps it.
+configure_browser_access(app, settings.IS_DESKTOP)
 
 
 # Added last, so it is the outer layer and also covers errors and CORS preflights.
