@@ -20,6 +20,8 @@
 
 mod http_guard;
 #[cfg(test)]
+mod http_guard_encoded_tests;
+#[cfg(test)]
 mod http_guard_paths_tests;
 #[cfg(test)]
 mod http_guard_tests;

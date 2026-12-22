@@ -40,6 +40,12 @@ pub fn check_target(url: &str) -> Result<reqwest::Url, String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(refuse());
     }
+    // An encoded `/` or `\` is left as it is by the parser, but a server or proxy that
+    // decodes it would see a different path from the one checked here.
+    let path = parsed.path().to_ascii_lowercase();
+    if path.contains("%2f") || path.contains("%5c") {
+        return Err(refuse());
+    }
     // The parser has already resolved `..` (also written `%2e%2e`), so this is the
     // path that will really be requested.
     let endpoint = parsed
